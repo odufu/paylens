@@ -51,7 +51,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     if (kIsWeb) {
       await client.auth.signInWithOAuth(
         OAuthProvider.google,
-        redirectTo: null,
+        redirectTo: kIsWeb ? null : 'io.supabase.mspay://login-callback',
       );
       return;
     }
@@ -65,18 +65,18 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       return;
     }
 
-    // 3. ANDROID / IOS NATIVE IN-APP WORKFLOW (Seamless native dialog without Chrome redirect)
+    // 3. ANDROID / IOS NATIVE IN-APP WORKFLOW
     try {
       const webClientId = ApiConstants.googleWebClientId;
 
       final GoogleSignIn googleSignIn = GoogleSignIn(
-        serverClientId: webClientId,
+        serverClientId: webClientId.isNotEmpty ? webClientId : null,
         scopes: ['email', 'profile'],
       );
 
       final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
       if (googleUser == null) {
-        throw const AuthException('Google Sign-In was cancelled by the user.');
+        throw const AuthException('Google Sign-In was cancelled by user.');
       }
 
       final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
@@ -84,7 +84,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       final String? accessToken = googleAuth.accessToken;
 
       if (idToken == null) {
-        throw const AuthException('No Google ID Token obtained. Check configuration.');
+        throw const AuthException('No Google ID Token returned. Please verify Google Cloud Credentials.');
       }
 
       final response = await client.auth.signInWithIdToken(
@@ -106,11 +106,12 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         });
       }
     } catch (e) {
-      debugPrint('Native Google Sign-In fallback for mobile: $e');
+      debugPrint('Native Google Sign-In failed or unconfigured: $e. Falling back to Supabase OAuth...');
       if (e is AuthException && e.message.contains('cancelled')) {
         rethrow;
       }
-      // Fallback OAuth for mobile if native Play Services is unavailable
+      
+      // Secondary Fallback: Supabase Web OAuth Flow
       await client.auth.signInWithOAuth(
         OAuthProvider.google,
         redirectTo: 'io.supabase.mspay://login-callback',
