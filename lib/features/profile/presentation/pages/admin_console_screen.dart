@@ -49,6 +49,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
   List<Map<String, dynamic>> _allProfiles = [];
   bool _isLoadingUsers = false;
   Map<String, dynamic>? _selectedUserForTx;
+  String _currentUserRole = 'admin';
 
   // Settlement Ledgers State
   List<Map<String, dynamic>> _settlementLedgers = [];
@@ -153,6 +154,14 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
     });
 
     try {
+      final uid = SupabaseService.client.auth.currentUser?.id;
+      if (uid != null) {
+        final profileRes = await SupabaseService.client.from('profiles').select('role').eq('id', uid).maybeSingle();
+        if (profileRes != null && profileRes['role'] != null) {
+          _currentUserRole = profileRes['role'].toString().toLowerCase();
+        }
+      }
+
       // 1. Fetch support tickets (join with profile metadata)
       final ticketsResponse = await SupabaseService.client
           .from('support_tickets')
@@ -1528,6 +1537,57 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
               fontWeight: FontWeight.bold,
               color: isDark ? Colors.white : AppColors.textDark,
               fontSize: 18,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: (_currentUserRole == 'admin'
+                      ? Colors.purple
+                      : (_currentUserRole == 'accountant'
+                          ? Colors.blue
+                          : (_currentUserRole == 'support' ? Colors.orange : AppColors.primaryForest)))
+                  .withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: (_currentUserRole == 'admin'
+                        ? Colors.purple
+                        : (_currentUserRole == 'accountant'
+                            ? Colors.blue
+                            : (_currentUserRole == 'support' ? Colors.orange : AppColors.primaryForest)))
+                    .withValues(alpha: 0.4),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  _currentUserRole == 'admin'
+                      ? LucideIcons.shieldCheck
+                      : (_currentUserRole == 'accountant'
+                          ? LucideIcons.barChart2
+                          : (_currentUserRole == 'support' ? LucideIcons.headphones : LucideIcons.user)),
+                  size: 13,
+                  color: _currentUserRole == 'admin'
+                      ? Colors.purple
+                      : (_currentUserRole == 'accountant'
+                          ? Colors.blue
+                          : (_currentUserRole == 'support' ? Colors.orange : AppColors.primaryForest)),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  _currentUserRole.toUpperCase(),
+                  style: TextStyle(
+                    color: _currentUserRole == 'admin'
+                        ? Colors.purple
+                        : (_currentUserRole == 'accountant'
+                            ? Colors.blue
+                            : (_currentUserRole == 'support' ? Colors.orange : AppColors.primaryForest)),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 10,
+                  ),
+                ),
+              ],
             ),
           ),
           const Spacer(),
