@@ -11,14 +11,32 @@ class AppTheme {
       colorScheme: const ColorScheme.light(
         primary: AppColors.primaryForest,
         secondary: AppColors.accentLime,
-        background: AppColors.background,
+        background: Color(0xFFF6F8F7),
         surface: AppColors.surfaceWhite,
         onPrimary: AppColors.textLight,
         onSecondary: AppColors.textDark,
         error: AppColors.errorRed,
       ),
-      scaffoldBackgroundColor: AppColors.background,
+      scaffoldBackgroundColor: const Color(0xFFF6F8F7),
+      cardTheme: CardThemeData(
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: Colors.grey.shade200),
+        ),
+        color: AppColors.surfaceWhite,
+      ),
       
+      // Page Transitions for fluid, organic feel
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.windows: ZoomPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        },
+      ),
+
       // Typography
       textTheme: baseTextTheme.copyWith(
         displayLarge: baseTextTheme.displayLarge?.copyWith(
@@ -44,12 +62,12 @@ class AppTheme {
       // Button Theme
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.accentLime,
-          foregroundColor: AppColors.textDark,
+          backgroundColor: AppColors.primaryForest,
+          foregroundColor: Colors.white,
           elevation: 0,
           padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8), // Modern flat, rounded 8px style
+            borderRadius: BorderRadius.circular(14),
           ),
           textStyle: baseTextTheme.bodyLarge?.copyWith(
             fontWeight: FontWeight.w700,
@@ -64,7 +82,7 @@ class AppTheme {
           side: const BorderSide(color: AppColors.primaryForest, width: 1.5),
           padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(14),
           ),
           textStyle: baseTextTheme.bodyLarge?.copyWith(
             fontWeight: FontWeight.w600,
@@ -78,23 +96,23 @@ class AppTheme {
         fillColor: AppColors.surfaceWhite,
         contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: AppColors.textLightGrey.withValues(alpha: 0.5)),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: Colors.grey.shade300),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: AppColors.textLightGrey.withValues(alpha: 0.5)),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: Colors.grey.shade300),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: AppColors.primaryForest, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: AppColors.errorRed),
         ),
-        labelStyle: TextStyle(color: AppColors.textGrey),
-        hintStyle: TextStyle(color: AppColors.textLightGrey),
+        labelStyle: const TextStyle(color: AppColors.textGrey),
+        hintStyle: const TextStyle(color: AppColors.textLightGrey),
       ),
       
       // Floating Action Button Theme
@@ -111,8 +129,8 @@ class AppTheme {
     final baseTextTheme = GoogleFonts.hankenGroteskTextTheme();
     
     // Premium dark green-slate background and surfaces
-    const darkBackground = Color(0xFF070B09);
-    const darkSurface = Color(0xFF111714);
+    const darkBackground = Color(0xFF0D1114);
+    const darkSurface = Color(0xFF141A1E);
     const darkTextPrimary = Color(0xFFF0F4F2);
     const darkTextSecondary = Color(0xFF9CAAA1);
     
@@ -130,7 +148,25 @@ class AppTheme {
       ),
       scaffoldBackgroundColor: darkBackground,
       cardColor: darkSurface,
-      
+      cardTheme: CardThemeData(
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: Colors.white10),
+        ),
+        color: darkSurface,
+      ),
+
+      // Page Transitions for fluid, organic feel
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.windows: ZoomPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        },
+      ),
+
       // Typography
       textTheme: baseTextTheme.copyWith(
         displayLarge: baseTextTheme.displayLarge?.copyWith(
@@ -161,7 +197,7 @@ class AppTheme {
           elevation: 0,
           padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(14),
           ),
           textStyle: baseTextTheme.bodyLarge?.copyWith(
             fontWeight: FontWeight.w700,
@@ -176,7 +212,7 @@ class AppTheme {
           side: const BorderSide(color: AppColors.accentLime, width: 1.5),
           padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(14),
           ),
           textStyle: baseTextTheme.bodyLarge?.copyWith(
             fontWeight: FontWeight.w600,
@@ -190,19 +226,19 @@ class AppTheme {
         fillColor: darkSurface,
         contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: Colors.white10),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: Colors.white10),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: AppColors.accentLime, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: AppColors.errorRed),
         ),
         labelStyle: const TextStyle(color: darkTextSecondary),
@@ -217,7 +253,7 @@ class AppTheme {
         shape: CircleBorder(),
       ),
       
-      // Dropdown / Popup Menu Theme — ensures items are readable in dark mode
+      // Dropdown / Popup Menu Theme
       dropdownMenuTheme: DropdownMenuThemeData(
         textStyle: const TextStyle(color: darkTextPrimary),
         menuStyle: MenuStyle(
