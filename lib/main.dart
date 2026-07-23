@@ -11,6 +11,7 @@ import 'package:mspay/features/auth/presentation/pages/welcome_screen.dart';
 import 'package:mspay/features/dashboard/presentation/pages/main_navigation_holder.dart';
 import 'package:mspay/features/notifications/presentation/state/notification_provider.dart';
 import 'package:mspay/core/services/network_status_provider.dart';
+import 'package:mspay/core/services/provider_router_service.dart';
 import 'package:mspay/core/presentation/widgets/network_status_banner.dart';
 import 'package:mspay/features/auth/presentation/pages/resume_session_screen.dart';
 
@@ -19,6 +20,7 @@ void main() async {
   try {
     await SupabaseService.initialize();
     await initGlobalDI();
+    await ProviderRouterService.init();
   } catch (e) {
     debugPrint('Supabase failed to initialize: $e');
   }

@@ -8,7 +8,8 @@ import 'package:mspay/features/chatbot/data/models/chat_message_model.dart';
 
 class ChatbotScreen extends StatefulWidget {
   final String? initialText;
-  const ChatbotScreen({super.key, this.initialText});
+  final String? transactionId;
+  const ChatbotScreen({super.key, this.initialText, this.transactionId});
 
   @override
   State<ChatbotScreen> createState() => _ChatbotScreenState();
@@ -23,7 +24,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final chatProvider = Provider.of<ChatProvider>(context, listen: false);
-      chatProvider.connectToLiveAgent();
+      chatProvider.connectToLiveAgent(transactionId: widget.transactionId);
       if (widget.initialText != null) {
         chatProvider.sendMessage(widget.initialText!);
       }

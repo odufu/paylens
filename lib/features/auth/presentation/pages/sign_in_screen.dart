@@ -34,6 +34,7 @@ class _SignInScreenState extends State<SignInScreen> {
       showDialog(
         context: context,
         builder: (context) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Text('No Internet Connection'),
           content: const Text('Please check your network settings and try again.'),
           actions: [
@@ -56,9 +57,11 @@ class _SignInScreenState extends State<SignInScreen> {
       if (mounted) {
         BrandedLoadingOverlay.hide(context);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Logged in successfully!')),
+          const SnackBar(
+            content: Text('Logged in successfully!'),
+            backgroundColor: AppColors.successGreen,
+          ),
         );
-        // Pop back to shell navigation which will reactively route to Dashboard
         Navigator.of(context).popUntil((route) => route.isFirst);
       }
     } catch (e) {
@@ -67,6 +70,7 @@ class _SignInScreenState extends State<SignInScreen> {
         showDialog(
           context: context,
           builder: (context) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: const Text('Login Failed'),
             content: Text(e.toString().replaceAll('Exception: ', '')),
             actions: [
@@ -81,232 +85,387 @@ class _SignInScreenState extends State<SignInScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final authProvider = Provider.of<AuthProvider>(context);
-    final textTheme = Theme.of(context).textTheme;
+  Future<void> _handleGoogleSignIn(AuthProvider authProvider) async {
+    final isOnline = Provider.of<NetworkStatusProvider>(context, listen: false).isOnline;
+    if (!isOnline) {
+      showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text('No Internet Connection'),
+          content: const Text('Please check your network settings and try again.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
 
-    return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        foregroundColor: Theme.of(context).brightness == Brightness.dark ? Colors.white : AppColors.textDark,
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 16),
-                Text(
-                  'Welcome Back',
-                  style: textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w900,
-                    color: AppColors.primaryForest,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Log in to access your digital wallet and utilities.',
-                  style: textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 36),
-
-                // Email Input
-                TextFormField(
-                  controller: _emailController,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(
-                    labelText: 'Email Address',
-                    hintText: 'e.g. user@domain.com',
-                    prefixIcon: Icon(LucideIcons.mail),
-                  ),
-                  validator: (val) {
-                    if (val == null || val.trim().isEmpty || !val.contains('@')) {
-                      return 'Please enter a valid email address';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 20),
-
-                // Password Input
-                TextFormField(
-                  controller: _passwordController,
-                  obscureText: _obscurePassword,
-                  decoration: InputDecoration(
-                    labelText: 'Password',
-                    hintText: 'Enter your account password',
-                    prefixIcon: const Icon(LucideIcons.lock),
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        _obscurePassword ? LucideIcons.eyeOff : LucideIcons.eye,
-                        size: 20,
-                      ),
-                      onPressed: () {
-                        setState(() {
-                          _obscurePassword = !_obscurePassword;
-                        });
-                      },
-                    ),
-                  ),
-                  validator: (val) {
-                    if (val == null || val.isEmpty || val.length < 6) {
-                      return 'Password must be at least 6 characters';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 48),
-
-                // Submit Login Button
-                SizedBox(
-                  width: double.infinity,
-                  height: 56,
-                  child: ElevatedButton(
-                    onPressed: authProvider.isLoading ? null : () => _handleLogin(authProvider),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryForest,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: authProvider.isLoading
-                        ? const SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(
-                              color: Colors.white,
-                              strokeWidth: 2.5,
-                            ),
-                          )
-                        : const Text(
-                            'Log In',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                          ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                Row(
-                  children: [
-                    Expanded(child: Divider(color: Colors.grey.withValues(alpha: 0.3))),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 16),
-                      child: Text('OR', style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold)),
-                    ),
-                    Expanded(child: Divider(color: Colors.grey.withValues(alpha: 0.3))),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                SizedBox(
-                  width: double.infinity,
-                  height: 56,
-                  child: OutlinedButton(
-                    onPressed: authProvider.isLoading
-                        ? null
-                        : () async {
-                            final isOnline = Provider.of<NetworkStatusProvider>(context, listen: false).isOnline;
-                            if (!isOnline) {
-                              showDialog(
-                                context: context,
-                                builder: (context) => AlertDialog(
-                                  title: const Text('No Internet Connection'),
-                                  content: const Text('Please check your network settings and try again.'),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () => Navigator.pop(context),
-                                      child: const Text('OK'),
-                                    ),
-                                  ],
-                                ),
-                              );
-                              return;
-                            }
-
-                            try {
-                              BrandedLoadingOverlay.show(context, message: 'Authenticating...');
-                              await authProvider.signInWithGoogle();
-                              if (mounted) {
-                                BrandedLoadingOverlay.hide(context);
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Logging in with Google...')),
-                                );
-                                Navigator.of(context).popUntil((route) => route.isFirst);
-                              }
-                            } catch (e) {
-                              if (mounted) {
-                                BrandedLoadingOverlay.hide(context);
-                                showDialog(
-                                  context: context,
-                                  builder: (context) => AlertDialog(
-                                    title: const Text('Authentication Failed'),
-                                    content: Text(e.toString().replaceAll('Exception: ', '')),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () => Navigator.pop(context),
-                                        child: const Text('OK'),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              }
-                            }
-                          },
-                    style: OutlinedButton.styleFrom(
-                      side: BorderSide(
-                        color: Theme.of(context).brightness == Brightness.dark
-                            ? Colors.white24
-                            : Colors.grey.shade300,
-                        width: 1.5,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          width: 24,
-                          height: 24,
-                          alignment: Alignment.center,
-                          decoration: const BoxDecoration(
-                            color: Colors.redAccent,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Text(
-                            'G',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Text(
-                          'Continue with Google',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                            color: Theme.of(context).brightness == Brightness.dark
-                                ? Colors.white
-                                : AppColors.textDark,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+    try {
+      BrandedLoadingOverlay.show(context, message: 'Authenticating with Google...');
+      await authProvider.signInWithGoogle();
+      if (mounted) {
+        BrandedLoadingOverlay.hide(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Logged in with Google!'),
+            backgroundColor: AppColors.successGreen,
+          ),
+        );
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    } catch (e) {
+      if (mounted) {
+        BrandedLoadingOverlay.hide(context);
+        final errMessage = e.toString().replaceAll('Exception: ', '');
+        if (!errMessage.contains('cancelled')) {
+          showDialog(
+            context: context,
+            builder: (context) => AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: const Text('Authentication Failed'),
+              content: Text(errMessage),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('OK'),
                 ),
               ],
             ),
+          );
+        }
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final authProvider = Provider.of<AuthProvider>(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textTheme = Theme.of(context).textTheme;
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isWideScreen = screenWidth >= 850;
+
+    return Scaffold(
+      backgroundColor: isDark ? const Color(0xFF0D1114) : const Color(0xFFF4F6F8),
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        foregroundColor: isDark ? Colors.white : AppColors.textDark,
+      ),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24.0),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: isWideScreen ? 940 : 480,
+              ),
+              child: isWideScreen
+                  ? Card(
+                      elevation: 8,
+                      shadowColor: Colors.black26,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      color: isDark ? const Color(0xFF141A1E) : Colors.white,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(24),
+                        child: Row(
+                          children: [
+                            // Left Column: Brand Hero
+                            Expanded(
+                              flex: 5,
+                              child: Container(
+                                padding: const EdgeInsets.all(40),
+                                decoration: const BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      AppColors.primaryForest,
+                                      Color(0xFF0F382A),
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.accentLime.withValues(alpha: 0.2),
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                      child: const Icon(
+                                        LucideIcons.shieldCheck,
+                                        color: AppColors.accentLime,
+                                        size: 36,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 24),
+                                    const Text(
+                                      'Pay Lenses',
+                                      style: TextStyle(
+                                        fontSize: 32,
+                                        fontWeight: FontWeight.w900,
+                                        color: Colors.white,
+                                        letterSpacing: 0.5,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    const Text(
+                                      'Borderless Financial Intelligence & Automated Utility Vending Platform.',
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        color: Colors.white70,
+                                        height: 1.5,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 36),
+                                    _buildFeatureItem(
+                                      icon: LucideIcons.zap,
+                                      title: 'Instant Utility Vending',
+                                      subtitle: 'Airtime, Data, Electricity & Cable TV',
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _buildFeatureItem(
+                                      icon: LucideIcons.lock,
+                                      title: 'Bank-Grade Infrastructure',
+                                      subtitle: 'Atomic Ledger & End-to-End Encryption',
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _buildFeatureItem(
+                                      icon: LucideIcons.coins,
+                                      title: 'High-Yield Cashback',
+                                      subtitle: 'Earn LensePoints on every transaction',
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            // Right Column: Form Container
+                            Expanded(
+                              flex: 6,
+                              child: Padding(
+                                padding: const EdgeInsets.all(40.0),
+                                child: _buildForm(context, authProvider, textTheme, isDark),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : Card(
+                      elevation: 4,
+                      shadowColor: Colors.black12,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      color: isDark ? const Color(0xFF141A1E) : Colors.white,
+                      child: Padding(
+                        padding: const EdgeInsets.all(28.0),
+                        child: _buildForm(context, authProvider, textTheme, isDark),
+                      ),
+                    ),
+            ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildFeatureItem({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    return Row(
+      children: [
+        Icon(icon, color: AppColors.accentLime, size: 20),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                ),
+              ),
+              Text(
+                subtitle,
+                style: const TextStyle(
+                  color: Colors.white60,
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildForm(
+    BuildContext context,
+    AuthProvider authProvider,
+    TextTheme textTheme,
+    bool isDark,
+  ) {
+    return Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Welcome Back',
+            style: textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.w900,
+              color: AppColors.primaryForest,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Log in to access your digital wallet and utilities.',
+            style: textTheme.bodyMedium?.copyWith(
+              color: isDark ? Colors.white70 : AppColors.textDark.withValues(alpha: 0.7),
+            ),
+          ),
+          const SizedBox(height: 28),
+
+          // Email Input
+          TextFormField(
+            controller: _emailController,
+            keyboardType: TextInputType.emailAddress,
+            decoration: InputDecoration(
+              labelText: 'Email Address',
+              hintText: 'user@domain.com',
+              prefixIcon: const Icon(LucideIcons.mail, size: 20),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            validator: (val) {
+              if (val == null || val.trim().isEmpty || !val.contains('@')) {
+                return 'Please enter a valid email address';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: 18),
+
+          // Password Input
+          TextFormField(
+            controller: _passwordController,
+            obscureText: _obscurePassword,
+            decoration: InputDecoration(
+              labelText: 'Password',
+              hintText: 'Enter your password',
+              prefixIcon: const Icon(LucideIcons.lock, size: 20),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscurePassword ? LucideIcons.eyeOff : LucideIcons.eye,
+                  size: 18,
+                ),
+                onPressed: () {
+                  setState(() {
+                    _obscurePassword = !_obscurePassword;
+                  });
+                },
+              ),
+            ),
+            validator: (val) {
+              if (val == null || val.isEmpty || val.length < 6) {
+                return 'Password must be at least 6 characters';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: 28),
+
+          // Submit Login Button
+          SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: ElevatedButton(
+              onPressed: authProvider.isLoading ? null : () => _handleLogin(authProvider),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryForest,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                elevation: 2,
+              ),
+              child: authProvider.isLoading
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2.5,
+                      ),
+                    )
+                  : const Text(
+                      'Log In',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // Divider
+          Row(
+            children: [
+              Expanded(child: Divider(color: isDark ? Colors.white12 : Colors.grey.shade300)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  'OR',
+                  style: TextStyle(
+                    color: isDark ? Colors.white70 : AppColors.textGrey,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              Expanded(child: Divider(color: isDark ? Colors.white12 : Colors.grey.shade300)),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // Google Sign-In Button
+          SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: OutlinedButton.icon(
+              onPressed: authProvider.isLoading ? null : () => _handleGoogleSignIn(authProvider),
+              icon: const Icon(LucideIcons.globe, size: 20, color: AppColors.primaryForest),
+              label: const Text(
+                'Continue with Google',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                  color: AppColors.primaryForest,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: AppColors.primaryForest, width: 1.5),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

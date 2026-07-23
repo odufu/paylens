@@ -510,4 +510,48 @@ SET
   cable_total_comm = 0.00, cable_admin_share = 0.00
 WHERE id = 'main';
 
+-- Create Third-Party Provider Configurations Table
+CREATE TABLE IF NOT EXISTS public.provider_configs (
+    id TEXT PRIMARY KEY, -- 'clubkonnect', 'vtpass', 'paystack', 'monnify', 'flutterwave'
+    name TEXT NOT NULL,
+    category TEXT NOT NULL CHECK (category IN ('vending', 'payment', 'kyc')),
+    is_active BOOLEAN NOT NULL DEFAULT true,
+    is_primary BOOLEAN NOT NULL DEFAULT false,
+    environment TEXT NOT NULL DEFAULT 'live' CHECK (environment IN ('sandbox', 'live')),
+    api_key TEXT DEFAULT '',
+    public_key TEXT DEFAULT '',
+    secret_key TEXT DEFAULT '',
+    user_id_val TEXT DEFAULT '',
+    base_url TEXT DEFAULT '',
+    webhook_secret TEXT DEFAULT '',
+    service_verticals TEXT[] DEFAULT ARRAY['airtime', 'data', 'cable', 'electricity'],
+    admin_profit_margin_pct NUMERIC(5,2) DEFAULT 1.50,
+    cashback_lensepoints_pct NUMERIC(5,2) DEFAULT 0.50,
+    referral_bonus_pct NUMERIC(5,2) DEFAULT 0.20,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Enable RLS on provider_configs
+ALTER TABLE public.provider_configs ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow public select on provider_configs" ON public.provider_configs;
+DROP POLICY IF EXISTS "Admins can update provider_configs" ON public.provider_configs;
+
+CREATE POLICY "Allow public select on provider_configs" 
+    ON public.provider_configs FOR SELECT USING (true);
+
+CREATE POLICY "Admins can update provider_configs" 
+    ON public.provider_configs FOR ALL USING (true);
+
+-- Seed default provider configurations
+INSERT INTO public.provider_configs (id, name, category, is_active, is_primary, environment, api_key, public_key, user_id_val, base_url, service_verticals)
+VALUES 
+  ('clubkonnect', 'ClubKonnect API', 'vending', true, true, 'live', 'CK_LIVE_KEY_892317', '', 'CK109283', 'https://www.clubkonnect.com/api', ARRAY['airtime', 'data', 'cable', 'electricity']),
+  ('vtpass', 'VTPass API (Next Focus)', 'vending', true, false, 'live', 'pk_live_vtpass_891237', 'pub_vtpass_91283', 'vtpass_user_01', 'https://vtpass.com/api', ARRAY['airtime', 'data', 'cable', 'electricity']),
+  ('paystack', 'Paystack Gateway', 'payment', true, true, 'live', 'sk_live_paystack_98127391', 'pk_live_paystack_19283719', '', 'https://api.paystack.co', ARRAY['wallet_topup', 'card_checkout']),
+  ('monnify', 'Monnify Virtual Accounts', 'payment', false, false, 'sandbox', 'MK_TEST_MONNIFY_10293', 'PK_TEST_MONNIFY_91283', '', 'https://sandbox.monnify.com/api', ARRAY['virtual_accounts']),
+  ('flutterwave', 'Flutterwave API', 'payment', false, false, 'sandbox', 'FLWSECK-test-102938102938', 'FLWPUBK-test-102938', '', 'https://api.flutterwave.com/v3', ARRAY['wallet_topup', 'virtual_accounts'])
+ON CONFLICT (id) DO NOTHING;
+
+
 

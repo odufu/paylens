@@ -9,6 +9,8 @@ import 'package:mspay/core/presentation/widgets/branded_spinner.dart';
 import 'package:mspay/features/wallet/presentation/state/wallet_provider.dart';
 import 'package:mspay/features/wallet/data/models/transaction_model.dart';
 import 'package:mspay/features/utilities/data/datasources/vtpass_service.dart';
+import 'package:mspay/features/utilities/domain/repositories/vending_gateway_factory.dart';
+import 'package:mspay/core/services/provider_router_service.dart';
 import 'package:mspay/features/utilities/presentation/widgets/receipt_modal.dart';
 import 'package:mspay/core/presentation/widgets/cashback_toggle_widget.dart';
 
@@ -50,14 +52,25 @@ class _AirtimeDataScreenState extends State<AirtimeDataScreen> {
 
   final List<String> _categories = [
     'Monthly',
+    'Daily',
+    'Weekly',
     'SME Data',
-    'Daily/Weekly',
+    'Mega/Yearly',
     'Corporate Gifting',
+    'Daily/Weekly',
   ];
 
   List<String> getAvailableCategories() {
     final List<String> available = [];
-    final allCats = ['Monthly', 'SME Data', 'Daily/Weekly', 'Corporate Gifting'];
+    final allCats = [
+      'Monthly',
+      'Daily',
+      'Weekly',
+      'SME Data',
+      'Mega/Yearly',
+      'Corporate Gifting',
+      'Daily/Weekly',
+    ];
     
     for (final cat in allCats) {
       final list = _getFilteredPackages(overrideCategory: cat);
@@ -72,10 +85,12 @@ class _AirtimeDataScreenState extends State<AirtimeDataScreen> {
   void _autoSelectCheapestCategoryAndPackage() {
     final available = getAvailableCategories();
     
-    if (available.contains('Corporate Gifting')) {
-      _selectedCategory = 'Corporate Gifting';
+    if (available.contains('Monthly')) {
+      _selectedCategory = 'Monthly';
     } else if (available.contains('SME Data')) {
       _selectedCategory = 'SME Data';
+    } else if (available.contains('Daily')) {
+      _selectedCategory = 'Daily';
     } else if (available.isNotEmpty) {
       _selectedCategory = available.first;
     }
@@ -130,11 +145,24 @@ class _AirtimeDataScreenState extends State<AirtimeDataScreen> {
     }
     
     // 2. Corporate Gifting
-    if (clean.contains('cg') || clean.contains('corporate') || clean.contains('gifting') || clean.contains('direct')) {
+    if (clean.contains('cg') || clean.contains('corporate') || clean.contains('gifting')) {
       return 'Corporate Gifting';
     }
+
+    // 3. Mega / Multi-Month / Yearly (60, 90, 180, 365 days, 1 year)
+    if (clean.contains('year') ||
+        clean.contains('60 day') ||
+        clean.contains('90 day') ||
+        clean.contains('180 day') ||
+        clean.contains('365 day') ||
+        clean.contains('2 month') ||
+        clean.contains('3 month') ||
+        clean.contains('6 month') ||
+        clean.contains('12 month')) {
+      return 'Mega/Yearly';
+    }
     
-    // 3. Monthly (check monthly keywords first, e.g. "30 days" contains "days")
+    // 4. Monthly (30 days, 1 month, monthly, 30-day)
     if (clean.contains('month') ||
         clean.contains('30 days') ||
         clean.contains('30days') ||
@@ -145,25 +173,35 @@ class _AirtimeDataScreenState extends State<AirtimeDataScreen> {
         clean.contains('anytime')) {
       return 'Monthly';
     }
-    
-    // 4. Daily / Weekly / Short Term
-    if (clean.contains('day') ||
-        clean.contains('hr') ||
-        clean.contains('daily') ||
-        clean.contains('weekly') ||
-        clean.contains('night') ||
-        clean.contains('weekend') ||
+
+    // 5. Daily (1 day, 2 days, 3 days, 24h, 48h, daily)
+    if (clean.contains('1 day') ||
+        clean.contains('2 day') ||
+        clean.contains('3 day') ||
         clean.contains('24h') ||
-        clean.contains('7 days') ||
-        clean.contains('2 days') ||
-        clean.contains('3 days') ||
-        clean.contains('5 days') ||
-        clean.contains('14 days') ||
-        clean.contains('binge')) {
+        clean.contains('48h') ||
+        clean.contains('daily') ||
+        clean.contains('1-day') ||
+        clean.contains('2-day') ||
+        clean.contains('3-day')) {
+      return 'Daily';
+    }
+
+    // 6. Weekly (7 days, 14 days, weekly, 7-day, 14-day)
+    if (clean.contains('7 day') ||
+        clean.contains('14 day') ||
+        clean.contains('weekly') ||
+        clean.contains('7-day') ||
+        clean.contains('14-day') ||
+        clean.contains('week')) {
+      return 'Weekly';
+    }
+    
+    // Fallback Daily/Weekly short term
+    if (clean.contains('day') || clean.contains('hr') || clean.contains('night') || clean.contains('binge')) {
       return 'Daily/Weekly';
     }
     
-    // 5. Monthly Default fallback
     return 'Monthly';
   }
 
@@ -856,7 +894,8 @@ class _AirtimeDataScreenState extends State<AirtimeDataScreen> {
     });
 
     final provider = _selectedProvider;
-    final variations = await VtPassService.fetchVariations(provider, 'Data');
+    final gateway = VendingGatewayFactory.getGateway();
+    final variations = await gateway.fetchDataVariations(provider);
     
     if (mounted && _selectedProvider == provider) {
       setState(() {
@@ -956,6 +995,16 @@ class _AirtimeDataScreenState extends State<AirtimeDataScreen> {
   }
 
   Future<void> _processPayment(WalletProvider walletProvider) async {
+    if (!ProviderRouterService.isVendingEnabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Vending operations are currently toggled OFF by the administrator.'),
+          backgroundColor: AppColors.errorRed,
+        ),
+      );
+      return;
+    }
+
     if (!_formKey.currentState!.validate()) return;
 
     final double baseAmount = _isDataTab
@@ -1030,12 +1079,12 @@ class _AirtimeDataScreenState extends State<AirtimeDataScreen> {
         ? (_selectedDataPackage!['providerBaseAmount'] as num).toDouble()
         : baseAmount;
 
-    final purchaseResult = await VtPassService.purchaseProduct(
+    final gateway = VendingGatewayFactory.getGateway();
+    final purchaseResult = await gateway.purchaseProduct(
+      provider: _selectedProvider,
       serviceType: _isDataTab ? 'Data' : 'Airtime',
-      target: formattedPhone,
-      amount: providerBaseAmount, // Send reseller price to ClubKonnect/VTPass
-      providerName: _selectedProvider,
-      packageName: _isDataTab ? _selectedDataPackage!['name'] : null,
+      amount: providerBaseAmount,
+      phone: formattedPhone,
       variationCode: _isDataTab ? _selectedDataPackage!['variation'] : null,
     );
 
@@ -1231,6 +1280,33 @@ class _AirtimeDataScreenState extends State<AirtimeDataScreen> {
                       child: Text(
                         '💼 Paying from budget: ${widget.budget!.title} (Available: ₦${widget.budget!.amount})',
                         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.primaryForest),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (!ProviderRouterService.isVendingEnabled) ...[
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.amber.shade700),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(LucideIcons.alertTriangle, color: Colors.amber),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Vending operations are temporarily under maintenance by system administrator. Purchases will be rejected until an active provider is activated.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.textDark,
+                        ),
                       ),
                     ),
                   ],

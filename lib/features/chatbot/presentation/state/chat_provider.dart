@@ -70,7 +70,7 @@ class ChatProvider extends ChangeNotifier {
         });
   }
 
-  Future<void> connectToLiveAgent() async {
+  Future<void> connectToLiveAgent({String? transactionId, String? customTitle}) async {
     final uid = SupabaseService.client.auth.currentUser?.id;
     if (uid == null) return;
 
@@ -78,16 +78,18 @@ class ChatProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
+      final titleToUse = customTitle ?? (transactionId != null ? 'Transaction Dispute' : 'Live Support Chat');
+
       // 1. Check for existing escalated Live Chat ticket
-      final existing = await SupabaseService.client
+      final query = SupabaseService.client
           .from('support_tickets')
           .select()
           .eq('profile_id', uid)
-          .eq('title', 'Live Support Chat')
-          .eq('status', 'escalated')
-          .order('created_at', ascending: false)
-          .limit(1)
-          .maybeSingle();
+          .eq('status', 'escalated');
+      
+      final existing = transactionId != null 
+          ? await query.eq('transaction_id', transactionId).order('created_at', ascending: false).limit(1).maybeSingle()
+          : await query.eq('title', 'Live Support Chat').order('created_at', ascending: false).limit(1).maybeSingle();
 
       String ticketId;
       if (existing != null && existing['id'] != null) {
@@ -97,8 +99,9 @@ class ChatProvider extends ChangeNotifier {
         await SupabaseService.client.from('support_tickets').insert({
           'id': ticketId,
           'profile_id': uid,
-          'title': 'Live Support Chat',
-          'description': 'Real-time conversation with customer',
+          'transaction_id': transactionId,
+          'title': titleToUse,
+          'description': transactionId != null ? 'Reported transaction issue.' : 'Real-time conversation with customer',
           'status': 'escalated',
           'admin_unread': true,
           'user_unread': false,

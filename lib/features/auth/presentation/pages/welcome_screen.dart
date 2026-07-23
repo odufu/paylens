@@ -91,122 +91,156 @@ class WelcomeScreen extends StatelessWidget {
             ),
           ),
 
-          // Content Layout
+          // Responsive Content Layout
           SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 24.0,
-                vertical: 16.0,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Spacer(flex: 2),
-
-                  // App Branding Logo Placeholder
-                  Center(
-                    child: AnimatedLogoBorder(
-                      child: const FintechWalletLensLogo(
-                        size: 80,
-                        isAnimating: true,
-                      ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight,
                     ),
-                  ),
-                  const SizedBox(height: 24),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 520),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 28.0,
+                            vertical: 24.0,
+                          ),
+                          child: IntrinsicHeight(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const Spacer(flex: 2),
 
-                  // Brand Name and Caption
-                  Center(
-                    child: Text(
-                      'PAY LENSES',
-                      textAlign: TextAlign.center,
-                      style: textTheme.headlineMedium?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 2.0,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Center(
-                    child: Text(
-                      'Experience premium mobile wealth management and automated utilities. Settle bills instantly via Paystack and VTPass.',
-                      textAlign: TextAlign.center,
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: AppColors.textLightGrey.withValues(alpha: 0.8),
-                        height: 1.5,
-                      ),
-                    ),
-                  ),
+                                // App Branding Logo
+                                Center(
+                                  child: AnimatedLogoBorder(
+                                    child: const FintechWalletLensLogo(
+                                      size: 88,
+                                      isAnimating: true,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 28),
 
-                  const Spacer(flex: 3),
+                                // Brand Name and Caption
+                                Center(
+                                  child: Text(
+                                    'PAY LENSES',
+                                    textAlign: TextAlign.center,
+                                    style: textTheme.headlineMedium?.copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: 2.5,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                Center(
+                                  child: Text(
+                                    'Experience premium mobile wealth management and automated utilities. Settle bills instantly via Paystack and VTPass.',
+                                    textAlign: TextAlign.center,
+                                    style: textTheme.bodyMedium?.copyWith(
+                                      color: AppColors.textLightGrey.withValues(alpha: 0.85),
+                                      height: 1.5,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ),
 
-                  // CTAs
-                  ElevatedButton(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const SignInScreen()),
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.accentLime,
-                      foregroundColor: AppColors.textDark,
-                      padding: const EdgeInsets.symmetric(vertical: 18),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: const Text('Log In to Account'),
-                  ),
-                  const SizedBox(height: 16),
+                                const Spacer(flex: 3),
+                                const SizedBox(height: 24),
 
-                  OutlinedButton(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const SignUpScreen()),
-                      );
-                    },
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(color: Colors.white24, width: 1.5),
-                      padding: const EdgeInsets.symmetric(vertical: 18),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: const Text('Create New Account'),
-                  ),
-                  if (kIsWeb) ...[
-                    const SizedBox(height: 16),
-                    TextButton.icon(
-                      onPressed: () async {
-                        final url = Uri.parse('PayLense.apk');
-                        if (await canLaunchUrl(url)) {
-                          await launchUrl(
-                            url,
-                            mode: LaunchMode.externalApplication,
-                          );
-                        } else {
-                          await launchUrl(url);
-                        }
-                      },
-                      icon: const Icon(
-                        Icons.android,
-                        color: AppColors.accentLime,
-                      ),
-                      label: const Text(
-                        'Download Android App (APK)',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
+                                // CTAs
+                                ElevatedButton(
+                                  onPressed: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(builder: (_) => const SignInScreen()),
+                                    );
+                                  },
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.accentLime,
+                                    foregroundColor: AppColors.textDark,
+                                    padding: const EdgeInsets.symmetric(vertical: 18),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    'Log In to Account',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+
+                                OutlinedButton(
+                                  onPressed: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(builder: (_) => const SignUpScreen()),
+                                    );
+                                  },
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.white,
+                                    side: const BorderSide(color: Colors.white30, width: 1.5),
+                                    padding: const EdgeInsets.symmetric(vertical: 18),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    'Create New Account',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                ),
+
+                                if (kIsWeb) ...[
+                                  const SizedBox(height: 16),
+                                  TextButton.icon(
+                                    onPressed: () async {
+                                      final url = Uri.parse('PayLense.apk');
+                                      if (await canLaunchUrl(url)) {
+                                        await launchUrl(
+                                          url,
+                                          mode: LaunchMode.externalApplication,
+                                        );
+                                      } else {
+                                        await launchUrl(url);
+                                      }
+                                    },
+                                    icon: const Icon(
+                                      Icons.android,
+                                      color: AppColors.accentLime,
+                                    ),
+                                    label: const Text(
+                                      'Download Android App (APK)',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 16),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ],
-                  const SizedBox(height: 24),
-                ],
-              ),
+                  ),
+                );
+              },
             ),
           ),
         ],

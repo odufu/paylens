@@ -2,7 +2,6 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:mspay/core/constants/api_constants.dart';
 import 'package:mspay/features/auth/data/models/user_model.dart';
 import 'package:mspay/features/auth/data/models/user_profile_model.dart';
@@ -48,15 +47,26 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
 
   @override
   Future<void> signInWithGoogle() async {
+    // 1. WEB WORKFLOW
     if (kIsWeb) {
       await client.auth.signInWithOAuth(
         OAuthProvider.google,
+        redirectTo: null,
       );
       return;
     }
 
+    // 2. WINDOWS DESKTOP WORKFLOW (Spotify-style System Browser OAuth Redirect)
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      await client.auth.signInWithOAuth(
+        OAuthProvider.google,
+        redirectTo: 'io.supabase.mspay://login-callback',
+      );
+      return;
+    }
+
+    // 3. ANDROID / IOS NATIVE IN-APP WORKFLOW (Seamless native dialog without Chrome redirect)
     try {
-      // serverClientId (the Web client ID from GCP) is required so Google returns a verifiable ID token.
       const webClientId = ApiConstants.googleWebClientId;
 
       final GoogleSignIn googleSignIn = GoogleSignIn(
@@ -96,43 +106,15 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         });
       }
     } catch (e) {
-      debugPrint('Native Google Sign-In failed/unsupported: $e. Falling back to Chrome-directed OAuth...');
-      try {
-        final res = await client.auth.getOAuthSignInUrl(
-          provider: OAuthProvider.google,
-          redirectTo: kIsWeb ? null : 'io.supabase.mspay://login-callback',
-        );
-        final rawUrl = res.url;
-        final httpsUri = Uri.parse(rawUrl);
-        
-        try {
-          // 1. Try launching inside the app custom tab
-          await launchUrl(httpsUri, mode: LaunchMode.inAppBrowserView);
-        } catch (launchError) {
-          debugPrint('In-app browser view launch failed: $launchError. Trying Chrome intent redirect...');
-          try {
-            // 2. If it fails (due to OPay security exceptions or similar intent conflicts), force launch Chrome directly using Intent URI
-            final strippedUrl = rawUrl.replaceFirst('https://', 'intent://');
-            final intentUrl = '$strippedUrl#Intent;scheme=https;package=com.android.chrome;end';
-            final intentUri = Uri.parse(intentUrl);
-            await launchUrl(intentUri, mode: LaunchMode.externalApplication);
-          } catch (intentError) {
-            debugPrint('Chrome intent launch failed: $intentError. Falling back to system browser...');
-            // 3. If Chrome is not installed, open standard browser
-            await launchUrl(httpsUri, mode: LaunchMode.externalApplication);
-          }
-        }
-      } catch (oauthError) {
-        debugPrint('Custom OAuth launch failed: $oauthError');
-        final errStr = oauthError.toString();
-        if (errStr.contains('HandshakeException') || 
-            errStr.contains('SocketException') || 
-            errStr.contains('Network') ||
-            errStr.contains('connection')) {
-          throw AuthException('Network connection failed. Please check your internet connection and try again.');
-        }
-        throw AuthException('Could not launch secure sign-in page: ${errStr.replaceAll('Exception: ', '')}');
+      debugPrint('Native Google Sign-In fallback for mobile: $e');
+      if (e is AuthException && e.message.contains('cancelled')) {
+        rethrow;
       }
+      // Fallback OAuth for mobile if native Play Services is unavailable
+      await client.auth.signInWithOAuth(
+        OAuthProvider.google,
+        redirectTo: 'io.supabase.mspay://login-callback',
+      );
     }
   }
 
