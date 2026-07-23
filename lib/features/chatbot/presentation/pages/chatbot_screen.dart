@@ -6,6 +6,7 @@ import 'package:mspay/core/constants/app_colors.dart';
 import 'package:mspay/features/chatbot/presentation/state/chat_provider.dart';
 import 'package:mspay/features/chatbot/data/models/chat_message_model.dart';
 
+/// User-facing WhatsApp-style Live Customer Support Chat Screen
 class ChatbotScreen extends StatefulWidget {
   final String? initialText;
   final String? transactionId;
@@ -69,13 +70,12 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
     final chatProvider = Provider.of<ChatProvider>(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    // Scroll to bottom when messages list size changes or bot is typing
     if (chatProvider.messages.isNotEmpty) {
       _scrollToBottom();
     }
 
     return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF0D1114) : const Color(0xFFF4F6F8),
+      backgroundColor: isDark ? const Color(0xFF0D1114) : const Color(0xFFEFEAE2),
       appBar: AppBar(
         title: Row(
           children: [
@@ -93,7 +93,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Pay Lenses Customer Care',
+                  'Pay Lenses Customer Support',
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                 ),
                 Row(
@@ -108,7 +108,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                     ),
                     const SizedBox(width: 4),
                     const Text(
-                      'Online • Live Desk Support',
+                      'Online • WhatsApp Live Desk',
                       style: TextStyle(
                         fontSize: 10,
                         color: AppColors.textLightGrey,
@@ -129,7 +129,32 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
           constraints: const BoxConstraints(maxWidth: 800),
           child: Column(
             children: [
-              // MESSAGES PANEL
+              // Linked Transaction Context Banner (if any)
+              if (widget.transactionId != null)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFFEF8EC),
+                  child: Row(
+                    children: [
+                      const Icon(LucideIcons.receipt, size: 16, color: AppColors.primaryForest),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Linked Transaction Reference: ${widget.transactionId}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : AppColors.textDark,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+              // WhatsApp Chat Messages Panel
               Expanded(
                 child: ListView.builder(
                   controller: _scrollController,
@@ -152,7 +177,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                         radius: 14,
                         backgroundColor: isDark ? Colors.white12 : Colors.grey.shade200,
                         child: const Icon(
-                          LucideIcons.userCheck,
+                          LucideIcons.headphones,
                           size: 14,
                           color: AppColors.primaryForest,
                         ),
@@ -164,11 +189,14 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF1B2420) : Colors.grey.shade200,
+                          color: isDark ? const Color(0xFF1E262B) : Colors.white,
                           borderRadius: BorderRadius.circular(16),
+                          boxShadow: [
+                            BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 4, offset: const Offset(0, 1)),
+                          ],
                         ),
                         child: Text(
-                          'Support agent is typing...',
+                          'Support Desk is typing...',
                           style: TextStyle(
                             fontSize: 12,
                             fontStyle: FontStyle.italic,
@@ -180,20 +208,12 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                   ),
                 ),
 
-              // INPUT BAR
+              // INPUT BAR (WhatsApp Style)
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF141A1E) : Colors.white,
+                  color: isDark ? const Color(0xFF1E262B) : const Color(0xFFF0F4F2),
                   border: Border(top: BorderSide(color: isDark ? Colors.white10 : Colors.grey.shade200)),
-                  boxShadow: [
-                    if (!isDark)
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.03),
-                        blurRadius: 10,
-                        offset: const Offset(0, -2),
-                      ),
-                  ],
                 ),
                 child: SafeArea(
                   child: Row(
@@ -202,26 +222,26 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                         child: TextField(
                           controller: _messageController,
                           onSubmitted: (_) => _handleSend(chatProvider),
-                          style: TextStyle(color: isDark ? Colors.white : AppColors.textDark),
+                          style: TextStyle(color: isDark ? Colors.white : AppColors.textDark, fontSize: 14),
                           decoration: InputDecoration(
-                            hintText: 'Type your message to customer care...',
+                            hintText: 'Message customer support...',
                             hintStyle: TextStyle(color: isDark ? Colors.white38 : Colors.grey.shade400, fontSize: 14),
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 20,
                               vertical: 12,
                             ),
                             filled: true,
-                            fillColor: isDark ? const Color(0xFF1E262B) : const Color(0xFFF3F5F7),
+                            fillColor: isDark ? const Color(0xFF141A1E) : Colors.white,
                             border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(28),
+                              borderRadius: BorderRadius.circular(24),
                               borderSide: BorderSide.none,
                             ),
                             enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(28),
+                              borderRadius: BorderRadius.circular(24),
                               borderSide: BorderSide.none,
                             ),
                             focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(28),
+                              borderRadius: BorderRadius.circular(24),
                               borderSide: const BorderSide(color: AppColors.primaryForest, width: 1.5),
                             ),
                           ),
@@ -267,18 +287,18 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
             if (!isUser) ...[
               CircleAvatar(
                 radius: 14,
-                backgroundColor: AppColors.primaryForest.withValues(alpha: 0.12),
+                backgroundColor: AppColors.primaryForest,
                 child: const Icon(
-                  LucideIcons.userCheck,
-                  size: 14,
-                  color: AppColors.primaryForest,
+                  LucideIcons.headphones,
+                  size: 13,
+                  color: Colors.white,
                 ),
               ),
               const SizedBox(width: 8),
             ],
             Flexible(
               child: Container(
-                constraints: const BoxConstraints(maxWidth: 550),
+                constraints: const BoxConstraints(maxWidth: 520),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 12,
@@ -286,45 +306,62 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                 margin: const EdgeInsets.only(bottom: 4),
                 decoration: BoxDecoration(
                   color: isUser
-                      ? AppColors.primaryForest
-                      : (isDark ? const Color(0xFF1E262B) : const Color(0xFFEAF0EC)),
+                      ? (isDark ? const Color(0xFF005C4B) : const Color(0xFFE2F7CB))
+                      : (isDark ? const Color(0xFF1E262B) : Colors.white),
                   borderRadius: BorderRadius.only(
-                    topLeft: const Radius.circular(18),
-                    topRight: const Radius.circular(18),
-                    bottomLeft: Radius.circular(isUser ? 18 : 4),
-                    bottomRight: Radius.circular(isUser ? 4 : 18),
+                    topLeft: const Radius.circular(16),
+                    topRight: const Radius.circular(16),
+                    bottomLeft: Radius.circular(isUser ? 16 : 2),
+                    bottomRight: Radius.circular(isUser ? 2 : 16),
                   ),
+                  boxShadow: [
+                    BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 4, offset: const Offset(0, 1)),
+                  ],
                 ),
-                child: Text(
-                  msg.text,
-                  style: TextStyle(
-                    color: isUser ? Colors.white : (isDark ? Colors.white : AppColors.textDark),
-                    fontSize: 14,
-                    height: 1.4,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      msg.text,
+                      style: TextStyle(
+                        color: isUser
+                            ? (isDark ? Colors.white : AppColors.textDark)
+                            : (isDark ? Colors.white : AppColors.textDark),
+                        fontSize: 14,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Text(
+                          DateFormat('hh:mm a').format(msg.timestamp),
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: isUser
+                                ? (isDark ? Colors.white70 : Colors.black54)
+                                : AppColors.textGrey,
+                          ),
+                        ),
+                        if (isUser) ...[
+                          const SizedBox(width: 4),
+                          const Icon(LucideIcons.checkCheck, size: 13, color: AppColors.primaryForest),
+                        ],
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ),
           ],
         ),
 
-        // Time footer
-        Padding(
-          padding: EdgeInsets.only(
-            left: isUser ? 0 : 40.0,
-            right: isUser ? 8.0 : 0,
-            bottom: 8.0,
-          ),
-          child: Text(
-            DateFormat('hh:mm a').format(msg.timestamp),
-            style: const TextStyle(fontSize: 10, color: AppColors.textGrey),
-          ),
-        ),
-
         // Quick Reply Suggestions (if any)
         if (!isUser && msg.quickReplies != null && msg.quickReplies!.isNotEmpty) ...[
           Padding(
-            padding: const EdgeInsets.only(left: 36.0, bottom: 12.0),
+            padding: const EdgeInsets.only(left: 36.0, bottom: 12.0, top: 4.0),
             child: Wrap(
               spacing: 8,
               runSpacing: 6,
@@ -358,6 +395,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
             ),
           ),
         ],
+        const SizedBox(height: 8),
       ],
     );
   }
