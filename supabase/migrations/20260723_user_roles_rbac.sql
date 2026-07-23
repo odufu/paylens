@@ -13,46 +13,54 @@ CHECK (role IN ('admin', 'accountant', 'support', 'user'));
 -- Create index for high-speed role queries
 CREATE INDEX IF NOT EXISTS idx_profiles_role ON public.profiles(role);
 
--- 2. HELPER FUNCTIONS FOR ROLE-BASED ACCESS CONTROL
-CREATE OR REPLACE FUNCTION public.get_user_role(p_user_id UUID)
+-- 2. DROP EXISTING FUNCTIONS TO PREVENT PARAMETER NAME CONFLICTS
+DROP FUNCTION IF EXISTS public.get_user_role(UUID) CASCADE;
+DROP FUNCTION IF EXISTS public.is_admin(UUID) CASCADE;
+DROP FUNCTION IF EXISTS public.is_staff(UUID) CASCADE;
+DROP FUNCTION IF EXISTS public.is_accountant(UUID) CASCADE;
+DROP FUNCTION IF EXISTS public.is_support(UUID) CASCADE;
+DROP FUNCTION IF EXISTS public.update_user_role(UUID, TEXT) CASCADE;
+
+-- 3. HELPER FUNCTIONS FOR ROLE-BASED ACCESS CONTROL
+CREATE OR REPLACE FUNCTION public.get_user_role(user_id UUID)
 RETURNS TEXT AS $$
 DECLARE
     v_role TEXT;
 BEGIN
-    SELECT role INTO v_role FROM public.profiles WHERE id = p_user_id;
+    SELECT role INTO v_role FROM public.profiles WHERE id = user_id;
     RETURN COALESCE(v_role, 'user');
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
-CREATE OR REPLACE FUNCTION public.is_admin(p_user_id UUID)
+CREATE OR REPLACE FUNCTION public.is_admin(user_id UUID)
 RETURNS BOOLEAN AS $$
 BEGIN
-    RETURN (SELECT role = 'admin' FROM public.profiles WHERE id = p_user_id);
+    RETURN COALESCE((SELECT role = 'admin' FROM public.profiles WHERE id = user_id), FALSE);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
-CREATE OR REPLACE FUNCTION public.is_staff(p_user_id UUID)
+CREATE OR REPLACE FUNCTION public.is_staff(user_id UUID)
 RETURNS BOOLEAN AS $$
 BEGIN
-    RETURN (SELECT role IN ('admin', 'accountant', 'support') FROM public.profiles WHERE id = p_user_id);
+    RETURN COALESCE((SELECT role IN ('admin', 'accountant', 'support') FROM public.profiles WHERE id = user_id), FALSE);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
-CREATE OR REPLACE FUNCTION public.is_accountant(p_user_id UUID)
+CREATE OR REPLACE FUNCTION public.is_accountant(user_id UUID)
 RETURNS BOOLEAN AS $$
 BEGIN
-    RETURN (SELECT role IN ('admin', 'accountant') FROM public.profiles WHERE id = p_user_id);
+    RETURN COALESCE((SELECT role IN ('admin', 'accountant') FROM public.profiles WHERE id = user_id), FALSE);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
-CREATE OR REPLACE FUNCTION public.is_support(p_user_id UUID)
+CREATE OR REPLACE FUNCTION public.is_support(user_id UUID)
 RETURNS BOOLEAN AS $$
 BEGIN
-    RETURN (SELECT role IN ('admin', 'support') FROM public.profiles WHERE id = p_user_id);
+    RETURN COALESCE((SELECT role IN ('admin', 'support') FROM public.profiles WHERE id = user_id), FALSE);
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
--- 3. SECURE RPC TO UPDATE USER ROLE (Admin Only)
+-- 4. SECURE RPC TO UPDATE USER ROLE (Admin Only)
 CREATE OR REPLACE FUNCTION public.update_user_role(
     target_user_id UUID,
     new_role TEXT
@@ -77,10 +85,10 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
--- Grant execution to authenticated users (security logic inside RPC enforces admin check)
+-- Grant execution to authenticated users
 GRANT EXECUTE ON FUNCTION public.update_user_role(UUID, TEXT) TO authenticated;
 
--- 4. RLS POLICIES FOR USER MANAGEMENT
+-- 5. RE-APPLY DEPENDENT RLS POLICIES
 DROP POLICY IF EXISTS "Admins and Staff can view all profiles" ON public.profiles;
 CREATE POLICY "Admins and Staff can view all profiles"
     ON public.profiles FOR SELECT
@@ -90,3 +98,13 @@ DROP POLICY IF EXISTS "Admins can update all profiles" ON public.profiles;
 CREATE POLICY "Admins can update all profiles"
     ON public.profiles FOR UPDATE
     USING (auth.uid() = id OR public.is_admin(auth.uid()));
+
+DROP POLICY IF EXISTS "Users and Admins can view tickets" ON public.support_tickets;
+CREATE POLICY "Users and Admins can view tickets"
+    ON public.support_tickets FOR SELECT
+    USING (auth.uid() = profile_id OR public.is_support(auth.uid()));
+
+DROP POLICY IF EXISTS "Users and Admins can update tickets" ON public.support_tickets;
+CREATE POLICY "Users and Admins can update tickets"
+    ON public.support_tickets FOR UPDATE
+    USING (auth.uid() = profile_id OR public.is_support(auth.uid()));
