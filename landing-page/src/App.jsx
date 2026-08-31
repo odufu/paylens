@@ -78,6 +78,7 @@ function App() {
             <a href="#features">Features</a>
             <a href="#architecture">Architecture</a>
             <a href="#curriculum">Curriculum</a>
+            <a href="./app/" target="_blank" rel="noopener noreferrer" style={{ color: "#a3e635", fontWeight: "bold" }}>⚡ Live Web App (WASM)</a>
             <a href="#demo">Demo APK</a>
             <a
               href={getWhatsAppLink()}
@@ -125,7 +126,8 @@ function App() {
             >
               Enroll in Course
             </a>
-            <a href="#demo" className="btn btn-outline">Download Demo APK</a>
+            <a href="./app/" target="_blank" rel="noopener noreferrer" className="btn btn-primary" style={{ background: "#a3e635", color: "#022e1f", fontWeight: "bold" }}>⚡ Launch Live Web App (WASM)</a>
+            <a href="#demo" className="btn btn-outline">📱 Download Demo APK</a>
           </div>
           <div className="hero-stats" style={{ justifyContent: 'center', gap: '48px', marginTop: '32px' }}>
             <div>
@@ -437,9 +439,14 @@ function App() {
             <p style={{ color: 'var(--text-grey)', maxWidth: '600px', margin: '0 auto 24px' }}>
               Download the compiled Pay Lenses Android debug APK directly to test the Google Sign-In flow, virtual wallet simulation, and bill payments.
             </p>
-            <a href="./PayLense.apk" download="PayLense.apk" className="btn btn-primary">
-              📥 Download Android APK (Release)
-            </a>
+            <div style={{ display: "flex", gap: "16px", justifyContent: "center", flexWrap: "wrap" }}>
+              <a href="./app/" target="_blank" rel="noopener noreferrer" className="btn btn-primary" style={{ background: "#a3e635", color: "#022e1f", fontWeight: "bold" }}>
+                🚀 Open Live Web App in Browser (WASM)
+              </a>
+              <a href="./PayLense.apk" download="PayLense.apk" className="btn btn-outline">
+                📥 Download Android APK (Release)
+              </a>
+            </div>
           </div>
         </div>
       </section>
