@@ -68,6 +68,10 @@ class WalletProvider extends ChangeNotifier {
   double _cableTotalComm = 0.0;
   double _cableAdminShare = 0.0;
 
+  double _disbursementProviderFee = 100.0;
+  double _disbursementBusinessFee = 10.0;
+  double _disbursementAccountHolderFee = 10.0;
+
   // Getters
   double get balance => _balance;
   double get cashbackBalance => _cashbackBalance;
@@ -116,6 +120,11 @@ class WalletProvider extends ChangeNotifier {
 
   double get cableTotalComm => _cableTotalComm;
   double get cableAdminShare => _cableAdminShare;
+
+  double get disbursementProviderFee => _disbursementProviderFee;
+  double get disbursementBusinessFee => _disbursementBusinessFee;
+  double get disbursementAccountHolderFee => _disbursementAccountHolderFee;
+  double get disbursementTotalFee => _disbursementProviderFee + _disbursementBusinessFee + _disbursementAccountHolderFee;
 
   // Convenience price calculation helpers
   double getAirtimePrice(double basePrice) => basePrice * (1 + _airtimeMarkupPercent / 100) + _airtimeMarkupFlat;
@@ -349,6 +358,10 @@ class WalletProvider extends ChangeNotifier {
 
         _cableTotalComm = (config['cable_total_comm'] as num? ?? 0.0).toDouble();
         _cableAdminShare = (config['cable_admin_share'] as num? ?? 0.0).toDouble();
+
+        _disbursementProviderFee = (config['disbursement_provider_fee'] as num? ?? 100.0).toDouble();
+        _disbursementBusinessFee = (config['disbursement_business_fee'] as num? ?? 10.0).toDouble();
+        _disbursementAccountHolderFee = (config['disbursement_account_holder_fee'] as num? ?? 10.0).toDouble();
       }
     } catch (e) {
       debugPrint('Failed to fetch fees config: $e. Using default local values.');

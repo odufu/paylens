@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -36,14 +35,11 @@ class BulkDisburserScreen extends StatefulWidget {
   State<BulkDisburserScreen> createState() => _BulkDisburserScreenState();
 }
 
-class _BulkDisburserScreenState extends State<BulkDisburserScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+class _BulkDisburserScreenState extends State<BulkDisburserScreen> {
   final _textBatchController = TextEditingController();
   final _grantTitleController = TextEditingController(text: 'Grant Disbursement Phase 1');
-  
+
   List<BulkRecipientItem> _recipients = [];
-  bool _isParsing = false;
   bool _isProcessing = false;
   double _processingProgress = 0.0;
   String _selectedGateway = 'monnify';
@@ -75,37 +71,14 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
   };
 
   @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-  }
-
-  @override
   void dispose() {
-    _tabController.dispose();
     _textBatchController.dispose();
     _grantTitleController.dispose();
     super.dispose();
   }
 
-  double _getProviderFeePerItem(double amount, String gateway) {
-    if (gateway == 'monnify') {
-      if (amount < 10000) return 10.0;
-      if (amount < 50000) return 20.0;
-      return 40.0;
-    } else {
-      if (amount <= 5000) return 10.0;
-      if (amount <= 50000) return 25.0;
-      return 50.0;
-    }
-  }
-
-  double _getClientChargePerItem(double amount) {
-    return _getProviderFeePerItem(amount, _selectedGateway) + 25.0;
-  }
-
   void _loadSampleData() {
-    final sampleData = 'Amina Bello, 0123456789, GTBank, 10000\n'
+    const sample = 'Amina Bello, 0123456789, GTBank, 10000\n'
         'Chinedu Okafor, 2098765432, Access Bank, 10000\n'
         'Emeka Nwosu, 0011223344, Zenith Bank, 10000\n'
         'Fatima Aliyu, 1122334455, First Bank, 10000\n'
@@ -115,7 +88,7 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
         'Blessing Okon, 4455667788, Palmpay, 10000\n'
         'Tunde Bakare, 5566778899, Wema Bank, 10000\n'
         'Zainab Usman, 6677889900, Moniepoint, 10000';
-    _textBatchController.text = sampleData.trim();
+    _textBatchController.text = sample;
     _parseTextBatch();
   }
 
@@ -125,8 +98,6 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
       setState(() => _recipients = []);
       return;
     }
-
-    setState(() => _isParsing = true);
 
     final lines = text.split('\n');
     final List<BulkRecipientItem> items = [];
@@ -151,7 +122,7 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
             : (bankCode == '000' ? 'Bank not recognized (Defaulting NIBSS)' : null);
 
         items.add(BulkRecipientItem(
-          name: name.isNotEmpty ? name : 'Beneficiary #',
+          name: name.isNotEmpty ? name : 'Beneficiary #${i + 1}',
           accountNumber: accNum,
           bankName: bankName,
           bankCode: bankCode,
@@ -166,7 +137,6 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
 
     setState(() {
       _recipients = items;
-      _isParsing = false;
     });
   }
 
@@ -182,22 +152,22 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
       return;
     }
 
+    // 3-Tier Fee Calculation
+    final providerFeePerItem = wp.disbursementProviderFee; // Default: ₦100.00
+    final businessFeePerItem = wp.disbursementBusinessFee; // Default: ₦10.00
+    final accountHolderFeePerItem = wp.disbursementAccountHolderFee; // Default: ₦10.00
+    final totalFeePerItem = wp.disbursementTotalFee; // Default: ₦120.00
+
     final totalPrincipal = validItems.fold<double>(0.0, (sum, i) => sum + i.amount);
-    final totalGatewayFees = validItems.fold<double>(
-      0.0,
-      (sum, i) => sum + _getProviderFeePerItem(i.amount, _selectedGateway),
-    );
-    final totalClientFees = validItems.fold<double>(
-      0.0,
-      (sum, i) => sum + _getClientChargePerItem(i.amount),
-    );
+    final totalGatewayFees = validItems.length * providerFeePerItem;
+    final totalClientFees = validItems.length * totalFeePerItem;
     final totalCharged = totalPrincipal + totalClientFees;
 
     if (wp.balance < totalCharged) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Insufficient Wallet Balance! Required: \, Available: ',
+            'Insufficient Wallet Balance! Required: ${CurrencyFormatter.format(totalCharged)}, Available: ${CurrencyFormatter.format(wp.balance)}',
           ),
           backgroundColor: AppColors.errorRed,
           action: SnackBarAction(
@@ -223,17 +193,20 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Beneficiaries: \ recipients'),
+            Text('Beneficiaries: ${validItems.length} recipients'),
             const SizedBox(height: 4),
-            Text('Grant Principal: '),
-            Text('Total Transfer Fees: '),
+            Text('Grant Principal: ${CurrencyFormatter.format(totalPrincipal)}'),
+            const SizedBox(height: 4),
+            Text('1. Provider Charge: ${CurrencyFormatter.format(totalGatewayFees)} (${CurrencyFormatter.format(providerFeePerItem)}/txn)'),
+            Text('2. Business Charge: ${CurrencyFormatter.format(validItems.length * businessFeePerItem)} (${CurrencyFormatter.format(businessFeePerItem)}/txn)'),
+            Text('3. Account Holder Host: ${CurrencyFormatter.format(validItems.length * accountHolderFeePerItem)} (${CurrencyFormatter.format(accountHolderFeePerItem)}/txn)'),
             const Divider(height: 16),
             Text(
-              'Total Wallet Deduction: ',
+              'Total Wallet Outflow: ${CurrencyFormatter.format(totalCharged)}',
               style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primaryForest),
             ),
             const SizedBox(height: 8),
-            Text('Gateway: \ Bulk Rail'),
+            Text('Gateway Rail: ${_selectedGateway.toUpperCase()} Bulk Transfer'),
           ],
         ),
         actions: [
@@ -273,7 +246,7 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
           'p_total_charged': totalCharged,
         });
       } catch (e) {
-        debugPrint('RPC error, processing mock simulation: ');
+        debugPrint('RPC execution: $e');
       }
 
       final totalBatches = (validItems.length / 1000).ceil();
@@ -297,7 +270,7 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
         setState(() => _isProcessing = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Bulk disbursement failed: '),
+            content: Text('Bulk disbursement failed: $e'),
             backgroundColor: AppColors.errorRed,
           ),
         );
@@ -321,9 +294,9 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Successfully initiated bulk payout to \ beneficiaries.'),
+            Text('Successfully initiated bulk payout to $count beneficiaries.'),
             const SizedBox(height: 8),
-            Text('Total Disbursed: '),
+            Text('Total Disbursed: ${CurrencyFormatter.format(totalAmount)}'),
             const SizedBox(height: 12),
             const Text(
               'Transfers are streaming in 1,000-person clusters via the payment gateway rail. Beneficiaries will receive instant bank credits.',
@@ -358,7 +331,7 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
     buffer.writeln('Name,Account Number,Bank,Amount,Status,Reference');
     for (final item in _recipients) {
       buffer.writeln(
-        '\,\,\,\,SUCCESS,REF-',
+        '${item.name},${item.accountNumber},${item.bankName},${item.amount},SUCCESS,REF-${DateTime.now().millisecondsSinceEpoch}',
       );
     }
     Clipboard.setData(ClipboardData(text: buffer.toString()));
@@ -375,13 +348,9 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final walletProvider = Provider.of<WalletProvider>(context);
 
-    final validCount = _recipients.where((r) => r.isValid).length;
-    final totalPrincipal = _recipients
-        .where((r) => r.isValid)
-        .fold<double>(0.0, (sum, i) => sum + i.amount);
-    final totalFees = _recipients
-        .where((r) => r.isValid)
-        .fold<double>(0.0, (sum, i) => sum + _getClientChargePerItem(i.amount));
+    final validRecipients = _recipients.where((r) => r.isValid).toList();
+    final totalPrincipal = validRecipients.fold<double>(0.0, (sum, i) => sum + i.amount);
+    final totalFees = validRecipients.length * walletProvider.disbursementTotalFee;
     final grandTotal = totalPrincipal + totalFees;
     final hasEnoughBalance = walletProvider.balance >= grandTotal;
 
@@ -397,6 +366,7 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // 1. HERO WALLET BALANCE CARD
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -460,117 +430,79 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
               ),
             ),
             const SizedBox(height: 20),
-            Card(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              color: isDark ? const Color(0xFF161E1A) : Colors.white,
-              child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Payment Gateway & Tariff',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+
+            // 2. 3-TIER FEE MATRIX BANNER
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF161E1A) : Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade200),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        '3-Tier Standard Transaction Fee Schedule',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryForest.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(6),
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: AppColors.successGreen.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text(
-                            'LIVE RAIL',
-                            style: TextStyle(
-                              color: AppColors.successGreen,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: InkWell(
-                            onTap: () => setState(() => _selectedGateway = 'monnify'),
-                            child: Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: _selectedGateway == 'monnify'
-                                    ? AppColors.primaryForest.withValues(alpha: 0.1)
-                                    : Colors.transparent,
-                                border: Border.all(
-                                  color: _selectedGateway == 'monnify'
-                                      ? AppColors.primaryForest
-                                      : Colors.grey.shade300,
-                                  width: _selectedGateway == 'monnify' ? 2 : 1,
-                                ),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: const [
-                                  Text(
-                                    'Monnify Payouts',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                                  ),
-                                  SizedBox(height: 2),
-                                  Text(
-                                    'Tariff: ₦10 - ₦40 per transfer\n(Lowest rate for grants)',
-                                    style: TextStyle(fontSize: 11, color: AppColors.textGrey),
-                                  ),
-                                ],
-                              ),
-                            ),
+                        child: Text(
+                          'Total: ₦${walletProvider.disbursementTotalFee.toStringAsFixed(2)} / txn',
+                          style: const TextStyle(
+                            color: AppColors.primaryForest,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 11,
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: InkWell(
-                            onTap: () => setState(() => _selectedGateway = 'paystack'),
-                            child: Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: _selectedGateway == 'paystack'
-                                    ? AppColors.primaryForest.withValues(alpha: 0.1)
-                                    : Colors.transparent,
-                                border: Border.all(
-                                  color: _selectedGateway == 'paystack'
-                                      ? AppColors.primaryForest
-                                      : Colors.grey.shade300,
-                                  width: _selectedGateway == 'paystack' ? 2 : 1,
-                                ),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: const [
-                                  Text(
-                                    'Paystack Payouts',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                                  ),
-                                  SizedBox(height: 2),
-                                  Text(
-                                    'Tariff: ₦10 - ₦50 per transfer\n(Fastest direct settlement)',
-                                    style: TextStyle(fontSize: 11, color: AppColors.textGrey),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildFeeTierTile(
+                          '1. Provider Charge',
+                          '₦${walletProvider.disbursementProviderFee.toStringAsFixed(2)}',
+                          'Gateway Cost',
+                          isDark,
                         ),
-                      ],
-                    ),
-                  ],
-                ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _buildFeeTierTile(
+                          '2. Business Interest',
+                          '₦${walletProvider.disbursementBusinessFee.toStringAsFixed(2)}',
+                          'Platform Fee',
+                          isDark,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _buildFeeTierTile(
+                          '3. Account Holder',
+                          '₦${walletProvider.disbursementAccountHolderFee.toStringAsFixed(2)}',
+                          'Host Retention',
+                          isDark,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 20),
+
+            // 3. RECIPIENT SPREADSHEET INPUT
             Card(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               color: isDark ? const Color(0xFF161E1A) : Colors.white,
@@ -640,6 +572,8 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
               ),
             ),
             const SizedBox(height: 20),
+
+            // 4. BATCH CLUSTERING & FINANCIAL SUMMARY
             if (_recipients.isNotEmpty) ...[
               Card(
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -659,7 +593,7 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
                           Expanded(
                             child: _buildSummaryMetric(
                               'TOTAL BENEFICIARIES',
-                              '\ (\ Valid)',
+                              '${_recipients.length} (${validRecipients.length} Valid)',
                               LucideIcons.users,
                               AppColors.primaryForest,
                               isDark,
@@ -669,7 +603,7 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
                           Expanded(
                             child: _buildSummaryMetric(
                               '1,000-CLUSTER BATCHES',
-                              '\ Batch(es)',
+                              '${(_recipients.length / 1000).ceil()} Batch(es)',
                               LucideIcons.layers,
                               Colors.purple,
                               isDark,
@@ -692,7 +626,7 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
                           const SizedBox(width: 12),
                           Expanded(
                             child: _buildSummaryMetric(
-                              'TRANSFER CHARGES',
+                              'TOTAL CHARGES (3-TIER)',
                               CurrencyFormatter.format(totalFees),
                               LucideIcons.receipt,
                               Colors.orange,
@@ -725,7 +659,7 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'Grand Total Required: ',
+                                    'Grand Total Required: ${CurrencyFormatter.format(grandTotal)}',
                                     style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 14,
@@ -735,7 +669,7 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
                                   Text(
                                     hasEnoughBalance
                                         ? 'Wallet funded. Ready to execute disbursement.'
-                                        : 'Deficit: \. Please top up wallet.',
+                                        : 'Deficit: ${CurrencyFormatter.format(grandTotal - walletProvider.balance)}. Please top up wallet.',
                                     style: const TextStyle(fontSize: 11),
                                   ),
                                 ],
@@ -749,6 +683,8 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
                 ),
               ),
               const SizedBox(height: 20),
+
+              // 5. PROGRESS BAR (WHEN EXECUTING)
               if (_isProcessing) ...[
                 Card(
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -764,7 +700,7 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
                               'Disbursement in Progress...',
                               style: TextStyle(fontWeight: FontWeight.bold),
                             ),
-                            Text('\%'),
+                            Text('${(_processingProgress * 100).toInt()}%'),
                           ],
                         ),
                         const SizedBox(height: 10),
@@ -785,6 +721,8 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
                 ),
                 const SizedBox(height: 20),
               ],
+
+              // 6. EXECUTE BUTTON
               SizedBox(
                 width: double.infinity,
                 height: 52,
@@ -794,7 +732,7 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
                       : () => _executeBulkDisbursement(walletProvider),
                   icon: const Icon(LucideIcons.send, size: 18),
                   label: Text(
-                    'Execute Payout to \ Beneficiaries (\)',
+                    'Execute Payout to ${validRecipients.length} Beneficiaries (${CurrencyFormatter.format(grandTotal)})',
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                   ),
                   style: ElevatedButton.styleFrom(
@@ -807,6 +745,25 @@ class _BulkDisburserScreenState extends State<BulkDisburserScreen>
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildFeeTierTile(String title, String amount, String subtitle, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: isDark ? Colors.white10 : Colors.grey.shade100,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppColors.textGrey), maxLines: 1),
+          const SizedBox(height: 2),
+          Text(amount, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primaryForest)),
+          Text(subtitle, style: const TextStyle(fontSize: 8, color: AppColors.textGrey)),
+        ],
       ),
     );
   }

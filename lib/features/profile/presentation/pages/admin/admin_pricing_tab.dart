@@ -29,6 +29,9 @@ class AdminPricingTab extends StatefulWidget {
   final TextEditingController dataAirtelAdminController;
   final TextEditingController electricityAdminController;
   final TextEditingController cableAdminController;
+  final TextEditingController disbursementProviderFeeController;
+  final TextEditingController disbursementBusinessFeeController;
+  final TextEditingController disbursementAccountHolderFeeController;
 
   const AdminPricingTab({
     super.key,
@@ -54,6 +57,9 @@ class AdminPricingTab extends StatefulWidget {
     required this.dataAirtelAdminController,
     required this.electricityAdminController,
     required this.cableAdminController,
+    required this.disbursementProviderFeeController,
+    required this.disbursementBusinessFeeController,
+    required this.disbursementAccountHolderFeeController,
   });
 
   @override
@@ -88,6 +94,9 @@ class _AdminPricingTabState extends State<AdminPricingTab> {
     widget.dataAirtelAdminController.text = wp.dataAirtelAdminShare.toStringAsFixed(2);
     widget.electricityAdminController.text = wp.electricityAdminShare.toStringAsFixed(4);
     widget.cableAdminController.text = wp.cableAdminShare.toStringAsFixed(2);
+    widget.disbursementProviderFeeController.text = wp.disbursementProviderFee.toStringAsFixed(2);
+    widget.disbursementBusinessFeeController.text = wp.disbursementBusinessFee.toStringAsFixed(2);
+    widget.disbursementAccountHolderFeeController.text = wp.disbursementAccountHolderFee.toStringAsFixed(2);
     _isInitialized = true;
   }
 
@@ -199,28 +208,42 @@ class _AdminPricingTabState extends State<AdminPricingTab> {
                 const SizedBox(height: 16),
 
                 Container(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: isDark ? Colors.white10 : Colors.grey.shade50,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade200),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Active Bulk Gateway Provider', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                          Text('Monnify / Paystack', style: TextStyle(color: AppColors.primaryForest, fontWeight: FontWeight.bold, fontSize: 12)),
-                        ],
+                    children: [
+                      const Text(
+                        '3-Tier Transaction Fee Configuration (Per Transfer)',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.primaryForest),
                       ),
-                      SizedBox(height: 8),
-                      Text(
-                        '• Monnify Tariff: ₦10 (< ₦10k) | ₦20 (₦10k - ₦50k) | ₦40 (>= ₦50k)\n'
-                        '• Paystack Tariff: ₦10 (<= ₦5k) | ₦25 (₦5k - ₦50k) | ₦50 (> ₦50k)\n'
-                        '• Pay Lenses Business Markup: Provider Cost + ₦25 Net Profit Margin per transfer.',
-                        style: TextStyle(fontSize: 11, color: AppColors.textGrey, height: 1.4),
+                      const SizedBox(height: 12),
+                      _inputField(widget.disbursementProviderFeeController, '1. Provider Service Charge (₦) - Default ₦100', LucideIcons.server),
+                      const SizedBox(height: 12),
+                      _inputField(widget.disbursementBusinessFeeController, '2. Business Interest Charge (₦) - Default ₦10 (Pay Lenses Profit)', LucideIcons.trendingUp),
+                      const SizedBox(height: 12),
+                      _inputField(widget.disbursementAccountHolderFeeController, '3. Account Holder Charge (₦) - Default ₦10 (Host Profit)', LucideIcons.userCheck),
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryForest.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('Total Transaction Surcharge:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                            Text(
+                              'Total: ₦' + ((double.tryParse(widget.disbursementProviderFeeController.text) ?? 100.0) + (double.tryParse(widget.disbursementBusinessFeeController.text) ?? 10.0) + (double.tryParse(widget.disbursementAccountHolderFeeController.text) ?? 10.0)).toStringAsFixed(2) + ' / txn',
+                              style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primaryForest, fontSize: 13),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -346,6 +369,9 @@ class _AdminPricingTabState extends State<AdminPricingTab> {
         'data_airtel_admin_share': double.tryParse(widget.dataAirtelAdminController.text) ?? 2.0,
         'electricity_admin_share': double.tryParse(widget.electricityAdminController.text) ?? 0.005,
         'cable_admin_share': double.tryParse(widget.cableAdminController.text) ?? 0.0,
+        'disbursement_provider_fee': double.tryParse(widget.disbursementProviderFeeController.text) ?? 100.0,
+        'disbursement_business_fee': double.tryParse(widget.disbursementBusinessFeeController.text) ?? 10.0,
+        'disbursement_account_holder_fee': double.tryParse(widget.disbursementAccountHolderFeeController.text) ?? 10.0,
       });
       await walletProvider.fetchFeesConfig();
       if (mounted) {

@@ -97,6 +97,9 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
 
   final _electricityAdminController = TextEditingController();
   final _cableAdminController = TextEditingController();
+  final _disbursementProviderFeeController = TextEditingController();
+  final _disbursementBusinessFeeController = TextEditingController();
+  final _disbursementAccountHolderFeeController = TextEditingController();
 
   @override
   void initState() {
@@ -142,6 +145,9 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
     _dataAirtelAdminController.dispose();
     _electricityAdminController.dispose();
     _cableAdminController.dispose();
+    _disbursementProviderFeeController.dispose();
+    _disbursementBusinessFeeController.dispose();
+    _disbursementAccountHolderFeeController.dispose();
 
     super.dispose();
   }
@@ -1065,6 +1071,9 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
                             dataAirtelAdminController: _dataAirtelAdminController,
                             electricityAdminController: _electricityAdminController,
                             cableAdminController: _cableAdminController,
+                            disbursementProviderFeeController: _disbursementProviderFeeController,
+                            disbursementBusinessFeeController: _disbursementBusinessFeeController,
+                            disbursementAccountHolderFeeController: _disbursementAccountHolderFeeController,
                           ),
                           AdminProvidersTab(
                             providerConfigs: _providerConfigs,
@@ -1232,6 +1241,9 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
               dataAirtelAdminController: _dataAirtelAdminController,
               electricityAdminController: _electricityAdminController,
               cableAdminController: _cableAdminController,
+              disbursementProviderFeeController: _disbursementProviderFeeController,
+              disbursementBusinessFeeController: _disbursementBusinessFeeController,
+              disbursementAccountHolderFeeController: _disbursementAccountHolderFeeController,
             ),
             AdminProvidersTab(
               providerConfigs: _providerConfigs,
