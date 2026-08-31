@@ -188,6 +188,44 @@ class _AdminPricingTabState extends State<AdminPricingTab> {
                 _commRow('Electricity Vending', walletProvider.electricityTotalComm, widget.electricityAdminController),
                 _commRow('Cable TV Vending', walletProvider.cableTotalComm, widget.cableAdminController),
 
+                const Divider(height: 32),
+                Row(children: [
+                  const Icon(LucideIcons.send, color: AppColors.primaryForest, size: 16),
+                  const SizedBox(width: 8),
+                  Text('Bulk Grant & Payroll Payout Gateway & Margin Settings', style: textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold)),
+                ]),
+                const SizedBox(height: 8),
+                const Text('Choose backend payment rail and review client markup fees for corporate & grant disbursements.', style: TextStyle(color: AppColors.textGrey, fontSize: 12)),
+                const SizedBox(height: 16),
+
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: isDark ? Colors.white10 : Colors.grey.shade50,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: isDark ? Colors.white12 : Colors.grey.shade200),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: const [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('Active Bulk Gateway Provider', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          Text('Monnify / Paystack', style: TextStyle(color: AppColors.primaryForest, fontWeight: FontWeight.bold, fontSize: 12)),
+                        ],
+                      ),
+                      SizedBox(height: 8),
+                      Text(
+                        '• Monnify Tariff: ₦10 (< ₦10k) | ₦20 (₦10k - ₦50k) | ₦40 (>= ₦50k)\n'
+                        '• Paystack Tariff: ₦10 (<= ₦5k) | ₦25 (₦5k - ₦50k) | ₦50 (> ₦50k)\n'
+                        '• Pay Lenses Business Markup: Provider Cost + ₦25 Net Profit Margin per transfer.',
+                        style: TextStyle(fontSize: 11, color: AppColors.textGrey, height: 1.4),
+                      ),
+                    ],
+                  ),
+                ),
+
                 const SizedBox(height: 24),
                 SizedBox(
                   width: double.infinity,

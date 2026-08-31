@@ -19,8 +19,8 @@ import 'package:mspay/features/utilities/presentation/pages/betting_screen.dart'
 import 'package:mspay/features/utilities/presentation/pages/waec_screen.dart';
 import 'package:mspay/features/utilities/presentation/pages/jamb_screen.dart';
 import 'package:mspay/features/dashboard/presentation/pages/main_navigation_holder.dart';
-import 'package:mspay/core/presentation/pages/coming_soon_screen.dart';
 import 'package:mspay/features/utilities/presentation/pages/airtime_to_cash_screen.dart';
+import 'package:mspay/features/utilities/presentation/pages/bulk_disburser_screen.dart';
 import 'package:mspay/features/auth/presentation/pages/kyc_verification_screen.dart';
 import 'package:mspay/features/notifications/presentation/pages/notification_screen.dart';
 import 'package:mspay/features/notifications/presentation/state/notification_provider.dart';
@@ -162,7 +162,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 const SizedBox(height: 12),
 
-                // Fund CTA Button (Centered, Compact Row)
+                // Fund & Bulk CTA Buttons (Centered, Compact Row)
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -173,6 +173,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => const FundWalletScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(width: 12),
+                    _buildCompactCTAButton(
+                      label: 'Bulk Disburser',
+                      icon: LucideIcons.layers,
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const BulkDisburserScreen(),
                           ),
                         );
                       },
