@@ -7,14 +7,16 @@ class SignUpUseCase {
   SignUpUseCase(this.repository);
 
   Future<Result<void>> call({
-    required String email,
+    required String phone,
     required String password,
     required String fullName,
+    String? email,
   }) {
     return repository.signUp(
-      email: email,
+      phone: phone,
       password: password,
       fullName: fullName,
+      email: email,
     );
   }
 }

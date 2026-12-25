@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:mspay/core/constants/app_colors.dart';
@@ -319,29 +320,463 @@ class CameraLensPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
+class _PulsingProgressBar extends StatefulWidget {
+  final double progress;
+  final bool completed;
+
+  const _PulsingProgressBar({
+    required this.progress,
+    required this.completed,
+  });
+
+  @override
+  State<_PulsingProgressBar> createState() => _PulsingProgressBarState();
+}
+
+class _PulsingProgressBarState extends State<_PulsingProgressBar>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulseCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1550),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _pulseCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fillFactor = widget.progress.clamp(0.0, 1.0);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(999),
+      child: Container(
+        width: double.infinity,
+        height: 9,
+        color: Colors.white.withValues(alpha: 0.14),
+        alignment: Alignment.centerLeft,
+        child: FractionallySizedBox(
+          widthFactor: fillFactor,
+          child: AnimatedBuilder(
+            animation: _pulseCtrl,
+            builder: (_, _) {
+              // Sweeps cleanly from start (0%) to the current edge over 0..0.78,
+              // then pauses briefly so the pulse feels rhythmic and alive.
+              final rawT = _pulseCtrl.value;
+              final sweepT = rawT <= 0.78 ? (rawT / 0.78) : 1.0;
+              final showPulse = !widget.completed && rawT <= 0.78;
+              final center = -0.35 + sweepT * 1.70;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          Color(0xFF15803D),
+                          Color(0xFF22C55E),
+                          AppColors.accentLime,
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (showPulse)
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          stops: [
+                            (center - 0.30).clamp(0.0, 1.0),
+                            center.clamp(0.0, 1.0),
+                            (center + 0.24).clamp(0.0, 1.0),
+                          ],
+                          colors: [
+                            Colors.white.withValues(alpha: 0.0),
+                            Colors.white.withValues(alpha: 0.58),
+                            Colors.white.withValues(alpha: 0.0),
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (!widget.completed && fillFactor > 0.04)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Container(
+                        width: 7,
+                        height: 9,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white.withValues(alpha: 0.85),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.accentLime.withValues(alpha: 0.75),
+                              blurRadius: 6,
+                              spreadRadius: 1,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class BrandedLoadingOverlay {
-  static void show(BuildContext context, {String message = 'Processing...'}) {
+  static bool _isVisible = false;
+  static BuildContext? _dialogContext;
+  static Timer? _autoTimer;
+  static final ValueNotifier<String> _messageNotifier =
+      ValueNotifier<String>('Processing...');
+  static final ValueNotifier<String?> _subtitleNotifier =
+      ValueNotifier<String?>(null);
+  static final ValueNotifier<double> _progressNotifier =
+      ValueNotifier<double>(0.10);
+  static final ValueNotifier<bool> _completedNotifier =
+      ValueNotifier<bool>(false);
+
+  static String _autoStageReport(double value, bool completed) {
+    if (completed || value >= 0.995) return 'Transaction confirmed & ready';
+    if (value < 0.28) return 'Securing request & checking wallet...';
+    if (value < 0.55) return 'Connecting to vending gateway...';
+    if (value < 0.78) return 'Submitting order to network...';
+    if (value < 0.87) return 'Processing with operator...';
+    if (value < 0.93) return 'Verifying delivery status...';
+    return 'Almost done — finalizing response...';
+  }
+
+  static void _stopAutoTimer() {
+    _autoTimer?.cancel();
+    _autoTimer = null;
+  }
+
+  /// Fast acceleration from 0% -> 85% (~1.6-2.0s), then gentle creep up to 95%
+  /// while the pulsing gradient shows ongoing activity. Never hits 100% until
+  /// [showSuccess] is called.
+  static void _startAutoTimer() {
+    _stopAutoTimer();
+    _autoTimer = Timer.periodic(const Duration(milliseconds: 120), (_) {
+      if (!_isVisible || _completedNotifier.value) return;
+      final current = _progressNotifier.value;
+      if (current < 0.85) {
+        final step = 0.044 + (0.85 - current) * 0.068;
+        _progressNotifier.value = (current + step).clamp(0.0, 0.85);
+      } else if (current < 0.91) {
+        _progressNotifier.value = (current + 0.0065).clamp(0.0, 0.91);
+      } else if (current < 0.95) {
+        _progressNotifier.value = (current + 0.0018).clamp(0.0, 0.95);
+      }
+    });
+  }
+
+  /// Shows the loading overlay once; subsequent calls update message & progress
+  /// in place instead of stacking non-dismissible dialogs.
+  static void show(
+    BuildContext context, {
+    String message = 'Processing...',
+    String? subtitle,
+    double? progress,
+  }) {
+    _messageNotifier.value = message;
+    _subtitleNotifier.value = subtitle;
+    if (progress != null) {
+      _completedNotifier.value = false;
+      final target = progress.clamp(0.08, 0.95);
+      if (!_isVisible || target > _progressNotifier.value) {
+        _progressNotifier.value = target;
+      }
+    } else if (!_isVisible) {
+      _completedNotifier.value = false;
+      _progressNotifier.value = 0.14;
+    }
+
+    if (_isVisible) {
+      if (_autoTimer == null && !_completedNotifier.value) {
+        _startAutoTimer();
+      }
+      return;
+    }
+    _isVisible = true;
+    _startAutoTimer();
+
     showDialog(
       context: context,
       barrierDismissible: false,
-      barrierColor: Colors.black.withValues(alpha: 0.8),
-      builder: (context) {
-        return WillPopScope(
-          onWillPop: () async => false,
+      barrierColor: Colors.black.withValues(alpha: 0.78),
+      builder: (dialogContext) {
+        _dialogContext = dialogContext;
+        return PopScope(
+          canPop: false,
           child: Dialog(
             backgroundColor: Colors.transparent,
             elevation: 0,
-            child: const Center(
-              child: BrandedSpinner(radius: 28),
+            child: Center(
+              child: Container(
+                width: 288,
+                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0E1614).withValues(alpha: 0.94),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.14),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      blurRadius: 28,
+                      offset: const Offset(0, 12),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ValueListenableBuilder<bool>(
+                      valueListenable: _completedNotifier,
+                      builder: (_, completed, _) => AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 340),
+                        switchInCurve: Curves.easeOutBack,
+                        switchOutCurve: Curves.easeIn,
+                        transitionBuilder: (child, anim) => ScaleTransition(
+                          scale: anim,
+                          child: FadeTransition(opacity: anim, child: child),
+                        ),
+                        child: completed
+                            ? Container(
+                                key: const ValueKey('done_check'),
+                                width: 78,
+                                height: 78,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: const LinearGradient(
+                                    colors: [Color(0xFF16A34A), Color(0xFF4ADE80)],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFF4ADE80).withValues(alpha: 0.45),
+                                      blurRadius: 22,
+                                      spreadRadius: 2,
+                                    ),
+                                  ],
+                                ),
+                                child: const Icon(
+                                  Icons.check_rounded,
+                                  color: Colors.white,
+                                  size: 44,
+                                ),
+                              )
+                            : const BrandedSpinner(
+                                key: ValueKey('loading_spinner'),
+                                radius: 28,
+                              ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    ValueListenableBuilder<double>(
+                      valueListenable: _progressNotifier,
+                      builder: (_, targetProgress, _) => TweenAnimationBuilder<double>(
+                        tween: Tween<double>(begin: 0.0, end: targetProgress),
+                        duration: const Duration(milliseconds: 240),
+                        curve: Curves.easeOutCubic,
+                        builder: (_, value, _) {
+                          final pct = (value * 100).round().clamp(0, 100);
+                          return ValueListenableBuilder<bool>(
+                            valueListenable: _completedNotifier,
+                            builder: (_, completed, _) => Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _PulsingProgressBar(
+                                  progress: value,
+                                  completed: completed,
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    ValueListenableBuilder<String>(
+                                      valueListenable: _messageNotifier,
+                                      builder: (_, msg, _) => Expanded(
+                                        child: Text(
+                                          msg,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      '$pct%',
+                                      style: TextStyle(
+                                        color: completed || pct >= 100
+                                            ? const Color(0xFF4ADE80)
+                                            : AppColors.accentLime,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                ValueListenableBuilder<String?>(
+                                  valueListenable: _subtitleNotifier,
+                                  builder: (_, customSub, _) => AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 220),
+                                    child: Text(
+                                      customSub ?? _autoStageReport(value, completed),
+                                      key: ValueKey(customSub ?? _autoStageReport(value, completed)),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: completed
+                                            ? const Color(0xFF86EFAC)
+                                            : Colors.white.withValues(alpha: 0.72),
+                                        fontSize: 11.2,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         );
       },
-    );
+    ).whenComplete(() {
+      _stopAutoTimer();
+      _isVisible = false;
+      _dialogContext = null;
+      _completedNotifier.value = false;
+      _subtitleNotifier.value = null;
+    });
+  }
+
+  /// Updates message, optional subtitle, and/or minimum progress (0.0..1.0)
+  /// on the visible overlay. Auto-progression continues smoothly past it.
+  static void update(
+    BuildContext context, {
+    String? message,
+    String? subtitle,
+    double? progress,
+  }) {
+    if (message != null) _messageNotifier.value = message;
+    if (subtitle != null) _subtitleNotifier.value = subtitle;
+    if (progress != null) {
+      _completedNotifier.value = false;
+      final target = progress.clamp(0.08, 0.95);
+      if (target > _progressNotifier.value) {
+        _progressNotifier.value = target;
+      }
+    }
+    if (!_isVisible && context.mounted) {
+      show(
+        context,
+        message: message ?? _messageNotifier.value,
+        subtitle: subtitle,
+        progress: progress,
+      );
+    }
+  }
+
+  /// Fills the progress bar to 100%, morphs the spinner into a success checkmark,
+  /// waits briefly so the customer sees completion, then hides the overlay.
+  static Future<void> showSuccess(
+    BuildContext context, {
+    String message = 'Completed!',
+    String? subtitle,
+    Duration holdDuration = const Duration(milliseconds: 900),
+  }) async {
+    _stopAutoTimer();
+    _messageNotifier.value = message;
+    _subtitleNotifier.value = subtitle ?? 'Transaction confirmed & ready';
+    _progressNotifier.value = 1.0;
+    _completedNotifier.value = true;
+    if (!_isVisible && context.mounted) {
+      show(context, message: message, subtitle: subtitle, progress: 1.0);
+      _progressNotifier.value = 1.0;
+      _completedNotifier.value = true;
+    }
+    await Future.delayed(holdDuration);
+    if (context.mounted) {
+      hide(context);
+    } else {
+      dismiss();
+    }
+  }
+
+  /// Safely dismisses the root loading overlay even if the calling screen
+  /// was already unmounted (e.g. during sign-out or auth-state navigation).
+  static void dismiss() {
+    _stopAutoTimer();
+    if (!_isVisible) {
+      _completedNotifier.value = false;
+      _subtitleNotifier.value = null;
+      return;
+    }
+    final ctx = _dialogContext;
+    _isVisible = false;
+    _dialogContext = null;
+    _completedNotifier.value = false;
+    _subtitleNotifier.value = null;
+    try {
+      if (ctx != null && ctx.mounted) {
+        Navigator.of(ctx, rootNavigator: true).pop();
+      }
+    } catch (e) {
+      debugPrint('BrandedLoadingOverlay.dismiss skipped: $e');
+    }
   }
 
   static void hide(BuildContext context) {
-    Navigator.of(context, rootNavigator: true).pop();
+    _stopAutoTimer();
+    if (!_isVisible) {
+      _completedNotifier.value = false;
+      _subtitleNotifier.value = null;
+      return;
+    }
+    final ctx = _dialogContext;
+    _isVisible = false;
+    _dialogContext = null;
+    _completedNotifier.value = false;
+    _subtitleNotifier.value = null;
+    try {
+      if (ctx != null && ctx.mounted) {
+        Navigator.of(ctx, rootNavigator: true).pop();
+      } else if (context.mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+    } catch (e) {
+      debugPrint('BrandedLoadingOverlay.hide skipped: $e');
+    }
   }
 }
 

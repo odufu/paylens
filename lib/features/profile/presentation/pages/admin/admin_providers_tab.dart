@@ -35,9 +35,13 @@ class AdminProvidersTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? const Color(0xFF949DAA) : AppColors.primaryForest;
+    final emeraldAccent = isDark ? const Color(0xFF34D399) : AppColors.successGreen;
+    final titleColor = isDark ? const Color(0xFFE6EAF0) : AppColors.textDark;
+    final mutedColor = isDark ? const Color(0xFF949DAA) : AppColors.textGrey;
 
     if (providerConfigs.isEmpty) {
-      return const Center(child: Padding(padding: EdgeInsets.all(48.0), child: CircularProgressIndicator(color: AppColors.primaryForest)));
+      return Center(child: Padding(padding: const EdgeInsets.all(48.0), child: CircularProgressIndicator(color: accent)));
     }
 
     final activeProvidersCount = providerConfigs.where((p) => p.isActive).length;
@@ -52,7 +56,7 @@ class AdminProvidersTab extends StatelessWidget {
 
     return RefreshIndicator(
       onRefresh: onRefresh,
-      color: AppColors.primaryForest,
+      color: accent,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16.0),
@@ -64,20 +68,20 @@ class AdminProvidersTab extends StatelessWidget {
               children: [
                 Text(
                   'Third-Party Provider Gateways & Integrations',
-                  style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, color: isDark ? Colors.white : AppColors.textDark),
+                  style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, color: titleColor),
                 ),
-                Text('${providerConfigs.length} Gateways Configured', style: const TextStyle(fontSize: 12, color: AppColors.textGrey, fontWeight: FontWeight.bold)),
+                Text('${providerConfigs.length} Gateways Configured', style: TextStyle(fontSize: 12, color: mutedColor, fontWeight: FontWeight.bold)),
               ],
             ),
             const SizedBox(height: 16),
 
             Row(
               children: [
-                Expanded(child: AdminMetricCard(title: 'ACTIVE PROVIDERS', value: '$activeProvidersCount Active', icon: LucideIcons.power, accentColor: AppColors.primaryForest, isDark: isDark)),
+                Expanded(child: AdminMetricCard(title: 'ACTIVE PROVIDERS', value: '$activeProvidersCount Active', icon: LucideIcons.power, accentColor: accent, isDark: isDark)),
                 const SizedBox(width: 12),
-                Expanded(child: AdminMetricCard(title: 'PRIMARY VENDING', value: primaryVending.name, icon: LucideIcons.cpu, accentColor: AppColors.successGreen, isDark: isDark)),
+                Expanded(child: AdminMetricCard(title: 'PRIMARY VENDING', value: primaryVending.name, icon: LucideIcons.cpu, accentColor: emeraldAccent, isDark: isDark)),
                 const SizedBox(width: 12),
-                Expanded(child: AdminMetricCard(title: 'PRIMARY PAYMENT', value: primaryPayment.name, icon: LucideIcons.creditCard, accentColor: Colors.purple, isDark: isDark)),
+                Expanded(child: AdminMetricCard(title: 'PRIMARY PAYMENT', value: primaryPayment.name, icon: LucideIcons.creditCard, accentColor: isDark ? const Color(0xFFA78BFA) : Colors.purple, isDark: isDark)),
               ],
             ),
             const SizedBox(height: 20),
@@ -85,18 +89,18 @@ class AdminProvidersTab extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: isDark ? Colors.white.withValues(alpha: 0.03) : AppColors.primaryForest.withValues(alpha: 0.05),
+                color: isDark ? const Color(0xFF161920) : AppColors.primaryForest.withValues(alpha: 0.05),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: isDark ? Colors.white10 : AppColors.primaryForest.withValues(alpha: 0.15)),
+                border: Border.all(color: isDark ? const Color(0xFF262B36) : AppColors.primaryForest.withValues(alpha: 0.15)),
               ),
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(LucideIcons.layers, color: AppColors.primaryForest, size: 20),
-                  SizedBox(width: 12),
+                  Icon(LucideIcons.layers, color: accent, size: 20),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'Clean Architecture Dynamic Provider Routing Engine. Toggle active API integrations, update keys, or select which provider handles Vending (ClubKonnect, VTPass) and Wallet Top-ups (Paystack, Monnify, Flutterwave).',
-                      style: TextStyle(fontSize: 12, color: AppColors.textGrey),
+                      'Dynamic Multi-Provider Routing Engine. Toggle ON/OFF, choose Primary, or switch Live/Sandbox for Vending (ClubKonnect REST v1, VTPass) and Payments (Paystack, Monnify, Flutterwave) — changes broadcast in real time to all apps without exposing secrets. Live API keys are enforced server-side from Supabase Edge Function Secrets.',
+                      style: TextStyle(fontSize: 12, color: isDark ? const Color(0xFFC7D5CE) : AppColors.textGrey),
                     ),
                   ),
                 ],
@@ -105,7 +109,7 @@ class AdminProvidersTab extends StatelessWidget {
             const SizedBox(height: 20),
 
             if (isLoadingProviders)
-              const Center(child: Padding(padding: EdgeInsets.all(48.0), child: CircularProgressIndicator(color: AppColors.primaryForest)))
+              Center(child: Padding(padding: const EdgeInsets.all(48.0), child: CircularProgressIndicator(color: accent)))
             else
               ListView.separated(
                 shrinkWrap: true,
@@ -118,19 +122,21 @@ class AdminProvidersTab extends StatelessWidget {
                   final isObscured = obscureKeys[provider.id] ?? true;
 
                   IconData providerIcon = LucideIcons.cpu;
-                  Color categoryColor = AppColors.primaryForest;
+                  Color categoryColor = accent;
 
-                  if (provider.id == 'vtpass') { providerIcon = LucideIcons.zap; categoryColor = Colors.orange; }
-                  else if (provider.id == 'paystack') { providerIcon = LucideIcons.creditCard; categoryColor = Colors.blue; }
-                  else if (provider.id == 'monnify') { providerIcon = LucideIcons.building; categoryColor = Colors.teal; }
-                  else if (provider.id == 'flutterwave') { providerIcon = LucideIcons.globe; categoryColor = Colors.amber; }
+                  if (provider.id == 'vtpass') { providerIcon = LucideIcons.zap; categoryColor = isDark ? const Color(0xFFD1A054) : Colors.orange; }
+                  else if (provider.id == 'paystack') { providerIcon = LucideIcons.creditCard; categoryColor = isDark ? const Color(0xFF60A5FA) : Colors.blue; }
+                  else if (provider.id == 'monnify') { providerIcon = LucideIcons.building; categoryColor = isDark ? const Color(0xFF2DD4BF) : Colors.teal; }
+                  else if (provider.id == 'flutterwave') { providerIcon = LucideIcons.globe; categoryColor = isDark ? const Color(0xFF93A5CF) : Colors.amber; }
 
                   return Container(
                     decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF161E1A) : Colors.white,
+                      color: isDark ? const Color(0xFF161920) : Colors.white,
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                        color: provider.isPrimary ? AppColors.primaryForest : (isDark ? Colors.white10 : Colors.grey.shade200),
+                        color: provider.isPrimary
+                            ? (isDark ? const Color(0xFF3B8C6C) : AppColors.primaryForest)
+                            : (isDark ? const Color(0xFF262B36) : Colors.grey.shade200),
                         width: provider.isPrimary ? 1.5 : 1,
                       ),
                     ),
@@ -142,7 +148,7 @@ class AdminProvidersTab extends StatelessWidget {
                           children: [
                             CircleAvatar(
                               radius: 20,
-                              backgroundColor: categoryColor.withValues(alpha: 0.12),
+                              backgroundColor: categoryColor.withValues(alpha: 0.14),
                               child: Icon(providerIcon, color: categoryColor, size: 20),
                             ),
                             const SizedBox(width: 12),
@@ -151,17 +157,27 @@ class AdminProvidersTab extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Row(children: [
-                                    Text(provider.name, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: isDark ? Colors.white : AppColors.textDark)),
+                                    Text(provider.name, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: titleColor)),
                                     const SizedBox(width: 8),
                                     if (provider.isPrimary)
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                        decoration: BoxDecoration(color: AppColors.primaryForest, borderRadius: BorderRadius.circular(12)),
-                                        child: const Text('PRIMARY GATEWAY', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold)),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.primaryForest,
+                                          borderRadius: BorderRadius.circular(12),
+                                        ),
+                                        child: const Text(
+                                          'PRIMARY GATEWAY',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
                                       ),
                                   ]),
                                   const SizedBox(height: 2),
-                                  Text('${provider.category.toUpperCase()} PROVIDER • VERTICALS: ${provider.serviceVerticals.join(', ').toUpperCase()}', style: const TextStyle(fontSize: 10, color: AppColors.textGrey)),
+                                  Text('${provider.category.toUpperCase()} PROVIDER • VERTICALS: ${provider.serviceVerticals.join(', ').toUpperCase()}', style: TextStyle(fontSize: 10, color: mutedColor)),
                                 ],
                               ),
                             ),
@@ -171,8 +187,8 @@ class AdminProvidersTab extends StatelessWidget {
                                 icon: const Icon(LucideIcons.star, size: 14),
                                 label: const Text('Make Primary'),
                                 style: OutlinedButton.styleFrom(
-                                  foregroundColor: AppColors.primaryForest,
-                                  side: const BorderSide(color: AppColors.primaryForest),
+                                  foregroundColor: accent,
+                                  side: BorderSide(color: accent.withValues(alpha: 0.6)),
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                 ),
                               ),
@@ -180,7 +196,6 @@ class AdminProvidersTab extends StatelessWidget {
                             Switch(
                               value: provider.isActive,
                               onChanged: (val) => onToggleProvider(provider, val),
-                              activeThumbColor: AppColors.primaryForest,
                             ),
                           ],
                         ),
@@ -189,26 +204,50 @@ class AdminProvidersTab extends StatelessWidget {
                         // Environment Selector
                         Row(
                           children: [
-                            const Text('Environment Mode:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textGrey)),
+                            Text('Environment Mode:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: mutedColor)),
                             const SizedBox(width: 12),
                             ChoiceChip(
+                              showCheckmark: false,
                               label: const Text('LIVE'),
                               selected: provider.environment == 'live',
                               onSelected: (val) {
                                 if (val) onSaveProvider(provider.copyWith(environment: 'live'));
                               },
-                              selectedColor: AppColors.successGreen.withValues(alpha: 0.15),
-                              labelStyle: TextStyle(color: provider.environment == 'live' ? AppColors.successGreen : AppColors.textGrey, fontWeight: FontWeight.bold, fontSize: 11),
+                              backgroundColor: isDark ? const Color(0xFF1C2029) : Colors.grey.shade100,
+                              selectedColor: AppColors.successGreen.withValues(alpha: isDark ? 0.2 : 0.15),
+                              side: BorderSide(
+                                color: provider.environment == 'live'
+                                    ? emeraldAccent
+                                    : (isDark ? const Color(0xFF2D3340) : Colors.grey.shade300),
+                              ),
+                              labelStyle: TextStyle(
+                                color: provider.environment == 'live' ? emeraldAccent : mutedColor,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 11,
+                              ),
                             ),
                             const SizedBox(width: 8),
                             ChoiceChip(
+                              showCheckmark: false,
                               label: const Text('SANDBOX / TEST'),
                               selected: provider.environment == 'sandbox',
                               onSelected: (val) {
                                 if (val) onSaveProvider(provider.copyWith(environment: 'sandbox'));
                               },
-                              selectedColor: Colors.orange.withValues(alpha: 0.15),
-                              labelStyle: TextStyle(color: provider.environment == 'sandbox' ? Colors.orange : AppColors.textGrey, fontWeight: FontWeight.bold, fontSize: 11),
+                              backgroundColor: isDark ? const Color(0xFF1C2029) : Colors.grey.shade100,
+                              selectedColor: (isDark ? const Color(0xFFD1A054) : Colors.orange).withValues(alpha: 0.18),
+                              side: BorderSide(
+                                color: provider.environment == 'sandbox'
+                                    ? (isDark ? const Color(0xFFD1A054) : Colors.orange)
+                                    : (isDark ? const Color(0xFF2D3340) : Colors.grey.shade300),
+                              ),
+                              labelStyle: TextStyle(
+                                color: provider.environment == 'sandbox'
+                                    ? (isDark ? const Color(0xFFD1A054) : Colors.orange)
+                                    : mutedColor,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 11,
+                              ),
                             ),
                           ],
                         ),
@@ -252,16 +291,16 @@ class AdminProvidersTab extends StatelessWidget {
                           const Divider(height: 28),
 
                           Row(children: [
-                            const Icon(LucideIcons.percent, size: 16, color: AppColors.primaryForest),
+                            Icon(LucideIcons.percent, size: 16, color: accent),
                             const SizedBox(width: 8),
-                            Text('${provider.name} Incentive Split & Profit Margin Rules', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                            Text('${provider.name} Incentive Split & Profit Margin Rules', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: titleColor)),
                           ]),
                           const SizedBox(height: 12),
                           Row(
                             children: [
-                              Expanded(child: TextField(controller: controllers['adminMargin'], keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Admin Profit Margin (%)', hintText: '1.5', isDense: true, border: OutlineInputBorder(), suffixText: '%'))),
+                              Expanded(child: TextField(controller: controllers['adminMargin'], keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Admin Profit Margin (%)', hintText: '0.0', isDense: true, border: OutlineInputBorder(), suffixText: '%'))),
                               const SizedBox(width: 12),
-                              Expanded(child: TextField(controller: controllers['cashbackPct'], keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'User Cashback LensePoints (%)', hintText: '0.5', isDense: true, border: OutlineInputBorder(), suffixText: '%'))),
+                              Expanded(child: TextField(controller: controllers['cashbackPct'], keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'User Cashback (%)', hintText: '1.0', isDense: true, border: OutlineInputBorder(), suffixText: '%'))),
                               const SizedBox(width: 12),
                               Expanded(child: TextField(controller: controllers['referralPct'], keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Referral Bonus (%)', hintText: '0.2', isDense: true, border: OutlineInputBorder(), suffixText: '%'))),
                             ],
@@ -288,7 +327,7 @@ class AdminProvidersTab extends StatelessWidget {
                                 const Icon(LucideIcons.sparkles, size: 16, color: Colors.amber),
                                 const SizedBox(width: 8),
                                 Expanded(child: Text(
-                                  'Sample ₦1,000 Tx: Platform Reserve = ₦${adminShare.toStringAsFixed(1)} • User Cashback = $userPoints LensePoints • Referrer = ₦${refShare.toStringAsFixed(1)}',
+                                  'Sample ₦1,000 Tx: Platform Reserve = ₦${adminShare.toStringAsFixed(1)} • User Cashback = ₦$userPoints • Referrer = ₦${refShare.toStringAsFixed(1)}',
                                   style: const TextStyle(fontSize: 11, color: AppColors.textGrey, fontWeight: FontWeight.w600),
                                 )),
                               ]),

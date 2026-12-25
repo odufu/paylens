@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:mspay/core/constants/api_constants.dart';
 import 'package:mspay/core/constants/app_colors.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/core/presentation/widgets/branded_spinner.dart';
+import 'package:mspay/core/utils/phone_utils.dart';
+import 'package:mspay/features/auth/presentation/pages/forgot_password_screen.dart';
 import 'package:mspay/features/auth/presentation/state/auth_provider.dart';
 import 'package:mspay/core/services/network_status_provider.dart';
 
@@ -15,13 +19,13 @@ class SignInScreen extends StatefulWidget {
 
 class _SignInScreenState extends State<SignInScreen> {
   final _formKey = GlobalKey<FormState>();
-  final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   bool _obscurePassword = true;
 
   @override
   void dispose() {
-    _emailController.dispose();
+    _phoneController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -51,11 +55,11 @@ class _SignInScreenState extends State<SignInScreen> {
     try {
       BrandedLoadingOverlay.show(context, message: 'Logging in...');
       await authProvider.signIn(
-        email: _emailController.text.trim(),
+        phone: PhoneUtils.normalize(_phoneController.text),
         password: _passwordController.text.trim(),
       );
+      BrandedLoadingOverlay.dismiss();
       if (mounted) {
-        BrandedLoadingOverlay.hide(context);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Logged in successfully!'),
@@ -65,8 +69,8 @@ class _SignInScreenState extends State<SignInScreen> {
         Navigator.of(context).popUntil((route) => route.isFirst);
       }
     } catch (e) {
+      BrandedLoadingOverlay.dismiss();
       if (mounted) {
-        BrandedLoadingOverlay.hide(context);
         showDialog(
           context: context,
           builder: (context) => AlertDialog(
@@ -108,8 +112,8 @@ class _SignInScreenState extends State<SignInScreen> {
     try {
       BrandedLoadingOverlay.show(context, message: 'Authenticating with Google...');
       await authProvider.signInWithGoogle();
+      BrandedLoadingOverlay.dismiss();
       if (mounted) {
-        BrandedLoadingOverlay.hide(context);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Logged in with Google!'),
@@ -119,8 +123,8 @@ class _SignInScreenState extends State<SignInScreen> {
         Navigator.of(context).popUntil((route) => route.isFirst);
       }
     } catch (e) {
+      BrandedLoadingOverlay.dismiss();
       if (mounted) {
-        BrandedLoadingOverlay.hide(context);
         final errMessage = e.toString().replaceAll('Exception: ', '');
         if (!errMessage.contains('cancelled')) {
           showDialog(
@@ -210,7 +214,7 @@ class _SignInScreenState extends State<SignInScreen> {
                                     ),
                                     const SizedBox(height: 24),
                                     const Text(
-                                      'Pay Lenses',
+                                      'PayLenze',
                                       style: TextStyle(
                                         fontSize: 32,
                                         fontWeight: FontWeight.w900,
@@ -243,7 +247,7 @@ class _SignInScreenState extends State<SignInScreen> {
                                     _buildFeatureItem(
                                       icon: LucideIcons.coins,
                                       title: 'High-Yield Cashback',
-                                      subtitle: 'Earn LensePoints on every transaction',
+                                      subtitle: 'Earn Cashback on every transaction',
                                     ),
                                   ],
                                 ),
@@ -327,7 +331,7 @@ class _SignInScreenState extends State<SignInScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Welcome Back',
+            context.tr('resume_session'),
             style: textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.w900,
               color: AppColors.primaryForest,
@@ -342,22 +346,18 @@ class _SignInScreenState extends State<SignInScreen> {
           ),
           const SizedBox(height: 28),
 
-          // Email Input
+          // Mobile Phone Number Input
           TextFormField(
-            controller: _emailController,
-            keyboardType: TextInputType.emailAddress,
+            controller: _phoneController,
+            keyboardType: TextInputType.phone,
+            autofillHints: const [AutofillHints.telephoneNumber],
             decoration: InputDecoration(
-              labelText: 'Email Address',
-              hintText: 'user@domain.com',
-              prefixIcon: const Icon(LucideIcons.mail, size: 20),
+              labelText: context.tr('phone_number'),
+              hintText: '08012345678 or +2348012345678',
+              prefixIcon: const Icon(LucideIcons.phone, size: 20),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
             ),
-            validator: (val) {
-              if (val == null || val.trim().isEmpty || !val.contains('@')) {
-                return 'Please enter a valid email address';
-              }
-              return null;
-            },
+            validator: PhoneUtils.validate,
           ),
           const SizedBox(height: 18),
 
@@ -366,8 +366,8 @@ class _SignInScreenState extends State<SignInScreen> {
             controller: _passwordController,
             obscureText: _obscurePassword,
             decoration: InputDecoration(
-              labelText: 'Password',
-              hintText: 'Enter your password',
+              labelText: context.tr('password_label'),
+              hintText: context.tr('password_label'),
               prefixIcon: const Icon(LucideIcons.lock, size: 20),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               suffixIcon: IconButton(
@@ -389,7 +389,61 @@ class _SignInScreenState extends State<SignInScreen> {
               return null;
             },
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: authProvider.isLoading
+                  ? null
+                  : () {
+                      if (ApiConstants.enableSmsOtp) {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => ForgotPasswordScreen(
+                              initialPhone: _phoneController.text.trim(),
+                            ),
+                          ),
+                        );
+                      } else {
+                        showDialog(
+                          context: context,
+                          builder: (dialogContext) => AlertDialog(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            title: const Text(
+                              'Password Recovery',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            content: const Text(
+                              'Automated SMS password reset is coming shortly. In the meantime, please contact PayLenze Support to verify your account and reset your password.',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(dialogContext),
+                                child: const Text('OK'),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+                    },
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                context.tr('forgot_password'),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.primaryForest,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 22),
 
           // Submit Login Button
           SizedBox(
@@ -414,57 +468,59 @@ class _SignInScreenState extends State<SignInScreen> {
                         strokeWidth: 2.5,
                       ),
                     )
-                  : const Text(
-                      'Log In',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  : Text(
+                      context.tr('sign_in'),
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                     ),
             ),
           ),
-          const SizedBox(height: 20),
+          if (ApiConstants.enableGoogleSignIn) ...[
+            const SizedBox(height: 20),
 
-          // Divider
-          Row(
-            children: [
-              Expanded(child: Divider(color: isDark ? Colors.white12 : Colors.grey.shade300)),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  'OR',
+            // Divider
+            Row(
+              children: [
+                Expanded(child: Divider(color: isDark ? Colors.white12 : Colors.grey.shade300)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(
+                    'OR',
+                    style: TextStyle(
+                      color: isDark ? Colors.white70 : AppColors.textGrey,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                Expanded(child: Divider(color: isDark ? Colors.white12 : Colors.grey.shade300)),
+              ],
+            ),
+            const SizedBox(height: 20),
+
+            // Google Sign-In Button
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: OutlinedButton.icon(
+                onPressed: authProvider.isLoading ? null : () => _handleGoogleSignIn(authProvider),
+                icon: const Icon(LucideIcons.globe, size: 20, color: AppColors.primaryForest),
+                label: const Text(
+                  'Continue with Google',
                   style: TextStyle(
-                    color: isDark ? Colors.white70 : AppColors.textGrey,
                     fontWeight: FontWeight.bold,
-                    fontSize: 12,
+                    fontSize: 15,
+                    color: AppColors.primaryForest,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: AppColors.primaryForest, width: 1.5),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
               ),
-              Expanded(child: Divider(color: isDark ? Colors.white12 : Colors.grey.shade300)),
-            ],
-          ),
-          const SizedBox(height: 20),
-
-          // Google Sign-In Button
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: OutlinedButton.icon(
-              onPressed: authProvider.isLoading ? null : () => _handleGoogleSignIn(authProvider),
-              icon: const Icon(LucideIcons.globe, size: 20, color: AppColors.primaryForest),
-              label: const Text(
-                'Continue with Google',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                  color: AppColors.primaryForest,
-                ),
-              ),
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: AppColors.primaryForest, width: 1.5),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
             ),
-          ),
+          ],
         ],
       ),
     );

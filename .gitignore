@@ -43,3 +43,22 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Local environment secrets
+.env
+.env.*
+!.env.example
+
+# Signing keys, keystore configs, and encrypted backup vaults (anywhere in repo)
+key.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.kdbx
+*.7z
+
+# Built release binaries and deployment bundles
+*.apk
+*.aab
+paylenze-web.zip

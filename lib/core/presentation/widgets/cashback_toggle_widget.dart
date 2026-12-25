@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mspay/core/constants/app_colors.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/core/utils/currency_formatter.dart';
 
 class CashbackToggleWidget extends StatelessWidget {
@@ -62,16 +63,16 @@ class CashbackToggleWidget extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Apply LensPoints Cashback',
-                        style: TextStyle(
+                      Text(
+                        context.tr('apply_cashback'),
+                        style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Available: ${CurrencyFormatter.format(cashbackBalance)}',
+                        context.tr('available_amount', {'amt': CurrencyFormatter.format(cashbackBalance)}),
                         style: const TextStyle(
                           fontSize: 12,
                           color: AppColors.textGrey,
@@ -106,9 +107,9 @@ class CashbackToggleWidget extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'Cashback Applied:',
-                        style: TextStyle(
+                      Text(
+                        context.tr('cashback_applied'),
+                        style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
                           color: AppColors.textGrey,
@@ -128,9 +129,9 @@ class CashbackToggleWidget extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'Wallet Deduction:',
-                        style: TextStyle(
+                      Text(
+                        context.tr('wallet_deduction'),
+                        style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
                           color: AppColors.textGrey,
@@ -146,17 +147,17 @@ class CashbackToggleWidget extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  const Row(
+                  Row(
                     children: [
-                      Icon(
+                      const Icon(
                         LucideIcons.sparkles,
                         color: AppColors.accentLime,
                         size: 14,
                       ),
-                      SizedBox(width: 6),
+                      const SizedBox(width: 6),
                       Text(
-                        'Subsidized by LensPoints balance',
-                        style: TextStyle(
+                        context.tr('subsidized_cashback'),
+                        style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
                           color: AppColors.primaryForest,

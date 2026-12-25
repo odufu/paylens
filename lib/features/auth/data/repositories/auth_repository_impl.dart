@@ -19,12 +19,12 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<Result<UserEntity>> signIn({
-    required String email,
+    required String phone,
     required String password,
   }) async {
     try {
       final user = await remoteDataSource.signIn(
-        email: email,
+        phone: phone,
         password: password,
       );
       return Result.success(user);
@@ -37,15 +37,17 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<Result<void>> signUp({
-    required String email,
+    required String phone,
     required String password,
     required String fullName,
+    String? email,
   }) async {
     try {
       await remoteDataSource.signUp(
-        email: email,
+        phone: phone,
         password: password,
         fullName: fullName,
+        email: email,
       );
       return const Result.success(null);
     } on AuthException catch (e) {

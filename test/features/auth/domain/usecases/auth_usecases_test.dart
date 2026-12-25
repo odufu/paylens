@@ -33,31 +33,46 @@ void main() {
   });
 
   group('Auth UseCases Tests', () {
+    const tPhone = '+2348012345678';
     const tEmail = 'test@example.com';
     const tPassword = 'password123';
     const tFullName = 'Test User';
     const tUserId = 'user123';
 
     test('SignInUseCase calls signIn on repository', () async {
-      const tUser = UserEntity(id: tUserId, email: tEmail);
-      when(() => mockRepository.signIn(email: tEmail, password: tPassword))
+      const tUser = UserEntity(id: tUserId, phone: tPhone);
+      when(() => mockRepository.signIn(phone: tPhone, password: tPassword))
           .thenAnswer((_) async => const Result.success(tUser));
 
-      final result = await signInUseCase(email: tEmail, password: tPassword);
+      final result = await signInUseCase(phone: tPhone, password: tPassword);
 
       expect(result.isSuccess, true);
       expect(result.value, tUser);
-      verify(() => mockRepository.signIn(email: tEmail, password: tPassword)).called(1);
+      verify(() => mockRepository.signIn(phone: tPhone, password: tPassword)).called(1);
     });
 
     test('SignUpUseCase calls signUp on repository', () async {
-      when(() => mockRepository.signUp(email: tEmail, password: tPassword, fullName: tFullName))
-          .thenAnswer((_) async => const Result.success(null));
+      when(() => mockRepository.signUp(
+            phone: tPhone,
+            password: tPassword,
+            fullName: tFullName,
+            email: tEmail,
+          )).thenAnswer((_) async => const Result.success(null));
 
-      final result = await signUpUseCase(email: tEmail, password: tPassword, fullName: tFullName);
+      final result = await signUpUseCase(
+        phone: tPhone,
+        password: tPassword,
+        fullName: tFullName,
+        email: tEmail,
+      );
 
       expect(result.isSuccess, true);
-      verify(() => mockRepository.signUp(email: tEmail, password: tPassword, fullName: tFullName)).called(1);
+      verify(() => mockRepository.signUp(
+            phone: tPhone,
+            password: tPassword,
+            fullName: tFullName,
+            email: tEmail,
+          )).called(1);
     });
 
     test('SignOutUseCase calls signOut on repository', () async {

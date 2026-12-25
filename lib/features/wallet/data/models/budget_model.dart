@@ -13,6 +13,9 @@ class BudgetModel {
   final String status; // 'active', 'completed', 'cancelled'
   final double? subscriptionCost;
   final DateTime createdAt;
+  final DateTime? lastRunAt;
+  final String? lastError;
+  final int attemptCount;
 
   BudgetModel({
     required this.id,
@@ -29,6 +32,9 @@ class BudgetModel {
     required this.status,
     this.subscriptionCost,
     required this.createdAt,
+    this.lastRunAt,
+    this.lastError,
+    this.attemptCount = 0,
   });
 
   factory BudgetModel.fromJson(Map<String, dynamic> json) {
@@ -43,10 +49,17 @@ class BudgetModel {
       variationCode: json['variation_code'] as String?,
       isAutomatic: json['is_automatic'] as bool? ?? false,
       frequency: json['frequency'] as String? ?? 'one_time',
-      nextRunDate: json['next_run_date'] != null ? DateTime.parse(json['next_run_date'] as String) : null,
+      nextRunDate: json['next_run_date'] != null
+          ? DateTime.parse(json['next_run_date'] as String).toLocal()
+          : null,
       status: json['status'] as String? ?? 'active',
       subscriptionCost: json['subscription_cost'] != null ? (json['subscription_cost'] as num).toDouble() : null,
-      createdAt: DateTime.parse(json['created_at'] as String),
+      createdAt: DateTime.parse(json['created_at'] as String).toLocal(),
+      lastRunAt: json['last_run_at'] != null
+          ? DateTime.parse(json['last_run_at'] as String).toLocal()
+          : null,
+      lastError: json['last_error'] as String?,
+      attemptCount: (json['attempt_count'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -62,10 +75,13 @@ class BudgetModel {
       'variation_code': variationCode,
       'is_automatic': isAutomatic,
       'frequency': frequency,
-      'next_run_date': nextRunDate?.toIso8601String(),
+      'next_run_date': nextRunDate?.toUtc().toIso8601String(),
       'status': status,
       'subscription_cost': subscriptionCost,
-      'created_at': createdAt.toIso8601String(),
+      'created_at': createdAt.toUtc().toIso8601String(),
+      if (lastRunAt != null) 'last_run_at': lastRunAt!.toUtc().toIso8601String(),
+      if (lastError != null) 'last_error': lastError,
+      'attempt_count': attemptCount,
     };
   }
 }

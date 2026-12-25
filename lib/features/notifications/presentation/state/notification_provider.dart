@@ -2,8 +2,11 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:mspay/core/localization/app_strings.dart';
 import 'package:mspay/core/services/supabase_service.dart';
 import 'package:mspay/core/services/push_notification_service.dart';
+import 'package:mspay/features/notifications/presentation/pages/notification_screen.dart';
+import 'package:mspay/main.dart';
 
 class NotificationModel {
   final String id;
@@ -12,6 +15,9 @@ class NotificationModel {
   final String category;
   bool isRead;
   final DateTime createdAt;
+  final String? actionType;
+  final String? actionLabel;
+  final Map<String, dynamic> actionPayload;
 
   NotificationModel({
     required this.id,
@@ -20,6 +26,9 @@ class NotificationModel {
     required this.category,
     this.isRead = false,
     required this.createdAt,
+    this.actionType,
+    this.actionLabel,
+    this.actionPayload = const {},
   });
 
   Map<String, dynamic> toJson() => {
@@ -29,6 +38,9 @@ class NotificationModel {
         'category': category,
         'isRead': isRead,
         'createdAt': createdAt.toIso8601String(),
+        'actionType': actionType,
+        'actionLabel': actionLabel,
+        'actionPayload': actionPayload,
       };
 
   factory NotificationModel.fromJson(Map<String, dynamic> json) => NotificationModel(
@@ -38,34 +50,154 @@ class NotificationModel {
         category: json['category'],
         isRead: json['isRead'] ?? false,
         createdAt: DateTime.parse(json['createdAt'] ?? DateTime.now().toIso8601String()),
+        actionType: json['actionType']?.toString(),
+        actionLabel: json['actionLabel']?.toString(),
+        actionPayload: json['actionPayload'] is Map
+            ? Map<String, dynamic>.from(json['actionPayload'] as Map)
+            : const {},
       );
 }
 
 class NotificationProvider extends ChangeNotifier {
+  static const String kycAlertId = 'kyc-required-persistent';
+
   List<NotificationModel> _notifications = [];
   bool _isLoading = false;
+  bool _kycAlertRequired = false;
+  String _languageCode = 'en';
   String? _userId;
+  RealtimeChannel? _notifChannel;
 
-  List<NotificationModel> get notifications => _notifications;
+  String get languageCode => _languageCode;
+
+  List<NotificationModel> get notifications {
+    final base = _notifications
+        .where((n) => n.id != kycAlertId && !(_kycAlertRequired && n.id == 'kyc-alert-1'))
+        .toList();
+    if (!_kycAlertRequired) return base;
+    return [
+      NotificationModel(
+        id: kycAlertId,
+        title: AppStrings.get('kyc_notif_title', code: _languageCode),
+        body: AppStrings.get('kyc_notif_body', code: _languageCode),
+        category: 'alerts',
+        isRead: false,
+        createdAt: DateTime.now(),
+        actionType: 'kyc',
+        actionLabel: AppStrings.get('kyc_notif_action', code: _languageCode),
+      ),
+      ...base,
+    ];
+  }
+
+  /// Updates the language used for system-generated pinned and fallback notifications.
+  void syncLanguage(String code) {
+    final normalized = (code == 'ha' || code == 'ig' || code == 'yo') ? code : 'en';
+    if (_languageCode == normalized) return;
+    _languageCode = normalized;
+    notifyListeners();
+  }
+
   bool get isLoading => _isLoading;
-  int get unreadCount => _notifications.where((n) => !n.isRead).length;
+  bool get hasUnreadKycAlert => _kycAlertRequired;
+  int get unreadCount => notifications.where((n) => !n.isRead).length;
+
+  /// Keeps the KYC verification notification pinned and unread until fulfilled.
+  void syncKycAlert({required bool kycVerified}) {
+    final shouldRequire = !kycVerified;
+    if (_kycAlertRequired == shouldRequire) return;
+    _kycAlertRequired = shouldRequire;
+    notifyListeners();
+  }
 
   NotificationProvider() {
+    _loadSavedLanguage();
     _initUserListener();
   }
 
+  Future<void> _loadSavedLanguage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('app_language_code');
+      if (saved != null && saved != _languageCode) {
+        _languageCode = saved;
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
   void _initUserListener() {
+    final currentSession = SupabaseService.client.auth.currentSession;
+    if (currentSession != null) {
+      _userId = currentSession.user.id;
+      loadNotifications();
+      _subscribeNotifications(_userId!);
+    }
     SupabaseService.client.auth.onAuthStateChange.listen((data) {
       final session = data.session;
       if (session != null) {
         _userId = session.user.id;
         loadNotifications();
+        _subscribeNotifications(_userId!);
       } else {
+        _unsubscribeNotifications();
         _userId = null;
+        _kycAlertRequired = false;
         _notifications = [];
         notifyListeners();
       }
     });
+  }
+
+  void _subscribeNotifications(String uid) {
+    _unsubscribeNotifications();
+    _notifChannel = SupabaseService.client
+        .channel('notifications_live:$uid')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'notifications',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'profile_id',
+            value: uid,
+          ),
+          callback: (payload) {
+            if (payload.eventType == PostgresChangeEvent.insert) {
+              final rec = payload.newRecord;
+              final title = (rec['title'] ?? '').toString().trim();
+              final body = (rec['body'] ?? '').toString().trim();
+              final category = (rec['category'] ?? 'promos').toString();
+              final navCtx = PayLenzeApp.rootNavigatorKey.currentContext;
+              if (navCtx != null && title.isNotEmpty) {
+                PushNotificationService.showLocalPushNotification(
+                  navCtx,
+                  title: title,
+                  body: body,
+                  category: category,
+                  onTap: () {
+                    PayLenzeApp.rootNavigatorKey.currentState?.push(
+                      MaterialPageRoute(builder: (_) => const NotificationScreen()),
+                    );
+                  },
+                );
+              }
+            }
+            loadNotifications();
+          },
+        )
+        .subscribe();
+  }
+
+  void _unsubscribeNotifications() {
+    _notifChannel?.unsubscribe();
+    _notifChannel = null;
+  }
+
+  @override
+  void dispose() {
+    _unsubscribeNotifications();
+    super.dispose();
   }
 
   Future<void> loadNotifications() async {
@@ -87,13 +219,19 @@ class NotificationProvider extends ChangeNotifier {
 
       if (data != null) {
         _notifications = (data as List).map((n) {
+          final rawPayload = n['action_payload'];
           return NotificationModel(
-            id: n['id'],
-            title: n['title'],
-            body: n['body'],
-            category: n['category'],
+            id: n['id'].toString(),
+            title: (n['title'] ?? '').toString(),
+            body: (n['body'] ?? '').toString(),
+            category: (n['category'] ?? 'promos').toString(),
             isRead: n['is_read'] ?? false,
-            createdAt: DateTime.parse(n['created_at']),
+            createdAt: DateTime.parse(n['created_at'].toString()),
+            actionType: n['action_type']?.toString(),
+            actionLabel: n['action_label']?.toString(),
+            actionPayload: rawPayload is Map
+                ? Map<String, dynamic>.from(rawPayload)
+                : const {},
           );
         }).toList();
         await _saveLocalNotifications();
@@ -154,7 +292,9 @@ class NotificationProvider extends ChangeNotifier {
 
   Future<void> markAllAsRead() async {
     for (var n in _notifications) {
-      n.isRead = true;
+      if (n.id != kycAlertId) {
+        n.isRead = true;
+      }
     }
     notifyListeners();
     await _saveLocalNotifications();
@@ -173,6 +313,8 @@ class NotificationProvider extends ChangeNotifier {
   }
 
   Future<void> markAsRead(String id) async {
+    // Persistent KYC alert stays unread until the user completes verification.
+    if (id == kycAlertId) return;
     final index = _notifications.indexWhere((n) => n.id == id);
     if (index != -1) {
       _notifications[index].isRead = true;
@@ -214,19 +356,21 @@ class NotificationProvider extends ChangeNotifier {
     return [
       NotificationModel(
         id: 'welcome-1',
-        title: 'Welcome to Pay Lenses!',
-        body: 'Start vending MTN data, electricity tokens, and cable subscriptions directly from your instant wallets.',
+        title: AppStrings.get('welcome_notif_title', code: _languageCode),
+        body: AppStrings.get('welcome_notif_body', code: _languageCode),
         category: 'promos',
         isRead: false,
         createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
       ),
       NotificationModel(
         id: 'kyc-alert-1',
-        title: 'Identity Verification Required',
-        body: 'Under CBN regulations, please verify your BVN to activate your Wema & Titan Trust dedicated bank accounts.',
+        title: AppStrings.get('kyc_notif_title', code: _languageCode),
+        body: AppStrings.get('kyc_notif_body', code: _languageCode),
         category: 'alerts',
         isRead: false,
         createdAt: DateTime.now().subtract(const Duration(hours: 1)),
+        actionType: 'kyc',
+        actionLabel: AppStrings.get('kyc_notif_action', code: _languageCode),
       ),
     ];
   }

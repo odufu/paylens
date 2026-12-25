@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:mspay/core/constants/api_constants.dart';
 import 'package:mspay/core/constants/app_colors.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/core/presentation/widgets/branded_spinner.dart';
+import 'package:mspay/core/utils/phone_utils.dart';
 import 'package:mspay/features/auth/presentation/state/auth_provider.dart';
 import 'package:mspay/core/services/network_status_provider.dart';
 
@@ -16,6 +19,7 @@ class SignUpScreen extends StatefulWidget {
 class _SignUpScreenState extends State<SignUpScreen> {
   final _formKey = GlobalKey<FormState>();
   final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   bool _obscurePassword = true;
@@ -23,6 +27,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   @override
   void dispose() {
     _nameController.dispose();
+    _phoneController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
@@ -52,21 +57,23 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
     try {
       BrandedLoadingOverlay.show(context, message: 'Creating account...');
+      final optionalEmail = _emailController.text.trim();
       await authProvider.signUp(
-        email: _emailController.text.trim(),
+        phone: PhoneUtils.normalize(_phoneController.text),
         password: _passwordController.text.trim(),
         fullName: _nameController.text.trim(),
+        email: optionalEmail.isNotEmpty ? optionalEmail : null,
       );
-      
+
+      BrandedLoadingOverlay.dismiss();
       if (mounted) {
-        BrandedLoadingOverlay.hide(context);
         showDialog(
           context: context,
           barrierDismissible: false,
           builder: (context) => AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             icon: const Icon(
-              LucideIcons.mailCheck,
+              LucideIcons.checkCircle2,
               color: AppColors.primaryForest,
               size: 48,
             ),
@@ -75,7 +82,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
             content: const Text(
-              'Your Pay Lenses profile has been initialized. If email confirmation is enabled on the backend, please check your inbox. Otherwise, you can log in now.',
+              'Your PayLenze profile has been created with your mobile phone number. If phone verification is enabled on the backend, please verify your number via SMS. Otherwise, you can log in now.',
               textAlign: TextAlign.center,
             ),
             actionsAlignment: MainAxisAlignment.center,
@@ -92,8 +99,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
         );
       }
     } catch (e) {
+      BrandedLoadingOverlay.dismiss();
       if (mounted) {
-        BrandedLoadingOverlay.hide(context);
         showDialog(
           context: context,
           builder: (context) => AlertDialog(
@@ -135,8 +142,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
     try {
       BrandedLoadingOverlay.show(context, message: 'Authenticating with Google...');
       await authProvider.signInWithGoogle();
+      BrandedLoadingOverlay.dismiss();
       if (mounted) {
-        BrandedLoadingOverlay.hide(context);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Logging in with Google...'),
@@ -146,8 +153,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
         Navigator.of(context).popUntil((route) => route.isFirst);
       }
     } catch (e) {
+      BrandedLoadingOverlay.dismiss();
       if (mounted) {
-        BrandedLoadingOverlay.hide(context);
         final errMessage = e.toString().replaceAll('Exception: ', '');
         if (!errMessage.contains('cancelled')) {
           showDialog(
@@ -237,7 +244,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                     ),
                                     const SizedBox(height: 24),
                                     const Text(
-                                      'Join Pay Lenses',
+                                      'Join PayLenze',
                                       style: TextStyle(
                                         fontSize: 32,
                                         fontWeight: FontWeight.w900,
@@ -269,7 +276,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                     const SizedBox(height: 16),
                                     _buildFeatureItem(
                                       icon: LucideIcons.sparkles,
-                                      title: 'LensePoints Rewards',
+                                      title: 'Cashback Rewards',
                                       subtitle: 'Automated cashback pool distribution',
                                     ),
                                   ],
@@ -354,7 +361,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Create Account',
+            context.tr('sign_up'),
             style: textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.w900,
               color: AppColors.primaryForest,
@@ -362,7 +369,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Join Pay Lenses and start managing your wealth today.',
+            'Join PayLenze and start managing your wealth today.',
             style: textTheme.bodyMedium?.copyWith(
               color: isDark ? Colors.white70 : AppColors.textDark.withValues(alpha: 0.7),
             ),
@@ -374,7 +381,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
             controller: _nameController,
             keyboardType: TextInputType.name,
             decoration: InputDecoration(
-              labelText: 'Full Name',
+              labelText: context.tr('full_name'),
               hintText: 'e.g. Darlington Nnamdi',
               prefixIcon: const Icon(LucideIcons.user, size: 20),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -388,18 +395,37 @@ class _SignUpScreenState extends State<SignUpScreen> {
           ),
           const SizedBox(height: 18),
 
-          // Email Input
+          // Mobile Phone Number Input
+          TextFormField(
+            controller: _phoneController,
+            keyboardType: TextInputType.phone,
+            autofillHints: const [AutofillHints.telephoneNumber],
+            decoration: InputDecoration(
+              labelText: context.tr('phone_number'),
+              hintText: '08012345678 or +2348012345678',
+              prefixIcon: const Icon(LucideIcons.phone, size: 20),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            validator: PhoneUtils.validate,
+          ),
+          const SizedBox(height: 18),
+
+          // Optional Email Input (for Paystack receipts / dedicated accounts)
           TextFormField(
             controller: _emailController,
             keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.email],
             decoration: InputDecoration(
-              labelText: 'Email Address',
+              labelText: context.tr('email_address'),
               hintText: 'user@domain.com',
+              helperText: 'Optional — used for Paystack receipts & virtual account',
               prefixIcon: const Icon(LucideIcons.mail, size: 20),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
             ),
             validator: (val) {
-              if (val == null || val.trim().isEmpty || !val.contains('@')) {
+              if (val == null || val.trim().isEmpty) return null;
+              final trimmed = val.trim();
+              if (!trimmed.contains('@') || !trimmed.contains('.')) {
                 return 'Please enter a valid email address';
               }
               return null;
@@ -412,8 +438,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
             controller: _passwordController,
             obscureText: _obscurePassword,
             decoration: InputDecoration(
-              labelText: 'Password',
-              hintText: 'Choose a strong password',
+              labelText: context.tr('password_label'),
+              hintText: context.tr('password_label'),
               prefixIcon: const Icon(LucideIcons.lock, size: 20),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               suffixIcon: IconButton(
@@ -460,57 +486,59 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         strokeWidth: 2.5,
                       ),
                     )
-                  : const Text(
-                      'Sign Up',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  : Text(
+                      context.tr('sign_up'),
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                     ),
             ),
           ),
-          const SizedBox(height: 20),
+          if (ApiConstants.enableGoogleSignIn) ...[
+            const SizedBox(height: 20),
 
-          // Divider
-          Row(
-            children: [
-              Expanded(child: Divider(color: isDark ? Colors.white12 : Colors.grey.shade300)),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  'OR',
+            // Divider
+            Row(
+              children: [
+                Expanded(child: Divider(color: isDark ? Colors.white12 : Colors.grey.shade300)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(
+                    'OR',
+                    style: TextStyle(
+                      color: isDark ? Colors.white70 : AppColors.textGrey,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                Expanded(child: Divider(color: isDark ? Colors.white12 : Colors.grey.shade300)),
+              ],
+            ),
+            const SizedBox(height: 20),
+
+            // Google Sign-In Button
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: OutlinedButton.icon(
+                onPressed: authProvider.isLoading ? null : () => _handleGoogleSignIn(authProvider),
+                icon: const Icon(LucideIcons.globe, size: 20, color: AppColors.primaryForest),
+                label: const Text(
+                  'Continue with Google',
                   style: TextStyle(
-                    color: isDark ? Colors.white70 : AppColors.textGrey,
                     fontWeight: FontWeight.bold,
-                    fontSize: 12,
+                    fontSize: 15,
+                    color: AppColors.primaryForest,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: AppColors.primaryForest, width: 1.5),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
               ),
-              Expanded(child: Divider(color: isDark ? Colors.white12 : Colors.grey.shade300)),
-            ],
-          ),
-          const SizedBox(height: 20),
-
-          // Google Sign-In Button
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: OutlinedButton.icon(
-              onPressed: authProvider.isLoading ? null : () => _handleGoogleSignIn(authProvider),
-              icon: const Icon(LucideIcons.globe, size: 20, color: AppColors.primaryForest),
-              label: const Text(
-                'Continue with Google',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                  color: AppColors.primaryForest,
-                ),
-              ),
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: AppColors.primaryForest, width: 1.5),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
             ),
-          ),
+          ],
         ],
       ),
     );

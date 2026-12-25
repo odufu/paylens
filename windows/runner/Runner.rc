@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.lushfintech" "\0"
-            VALUE "FileDescription", "mspay" "\0"
+            VALUE "FileDescription", "PayLenze" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "mspay" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.lushfintech. All rights reserved." "\0"
             VALUE "OriginalFilename", "mspay.exe" "\0"
-            VALUE "ProductName", "mspay" "\0"
+            VALUE "ProductName", "PayLenze" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

@@ -59,43 +59,48 @@ void main() {
   });
 
   group('AuthProvider Tests', () {
-    const tEmail = 'test@example.com';
+    const tPhone = '+2348012345678';
     const tPassword = 'password123';
     const tFullName = 'Test User';
     const tUserId = 'user123';
-    const tUser = UserEntity(id: tUserId, email: tEmail);
-    const tProfile = UserProfileEntity(id: tUserId, fullName: tFullName);
+    const tUser = UserEntity(id: tUserId, phone: tPhone);
+    const tProfile = UserProfileEntity(id: tUserId, fullName: tFullName, phone: tPhone, role: 'admin');
 
     test('Initial values are set correctly', () {
       expect(provider.isAuthenticated, false);
       expect(provider.isLoading, false);
       expect(provider.user, null);
+      expect(provider.isAdmin, false);
+      expect(provider.isStaff, false);
     });
 
     test('signIn triggers success state update', () async {
       // Set up mocks
-      when(() => mockSignInUseCase(email: tEmail, password: tPassword))
+      when(() => mockSignInUseCase(phone: tPhone, password: tPassword))
           .thenAnswer((_) async => const Result.success(tUser));
       when(() => mockGetProfileUseCase(tUserId))
           .thenAnswer((_) async => const Result.success(tProfile));
 
       // Execute sign in
-      await provider.signIn(email: tEmail, password: tPassword);
+      await provider.signIn(phone: tPhone, password: tPassword);
 
       // Assert state changes
       expect(provider.isAuthenticated, true);
       expect(provider.user, tUser);
+      expect(provider.userPhone, tPhone);
       expect(provider.profile, tProfile);
       expect(provider.userFullName, tFullName);
+      expect(provider.isAdmin, true);
+      expect(provider.isStaff, true);
       expect(provider.isLoading, false);
     });
 
     test('signIn propagates exception on failure', () async {
-      when(() => mockSignInUseCase(email: tEmail, password: tPassword))
+      when(() => mockSignInUseCase(phone: tPhone, password: tPassword))
           .thenAnswer((_) async => const Result.error(AuthFailure('Invalid details')));
 
       await expectLater(
-        provider.signIn(email: tEmail, password: tPassword),
+        provider.signIn(phone: tPhone, password: tPassword),
         throwsException,
       );
       expect(provider.isAuthenticated, false);

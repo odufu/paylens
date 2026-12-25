@@ -8,22 +8,26 @@ class PushNotificationService {
     required String title,
     required String body,
     required String category,
+    VoidCallback? onTap,
   }) {
-    final overlayState = Overlay.of(context);
-    late OverlayEntry overlayEntry;
+    final overlayState = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlayState == null) return;
+    OverlayEntry? overlayEntry;
 
     overlayEntry = OverlayEntry(
       builder: (context) => _PushNotificationOverlay(
         title: title,
         body: body,
         category: category,
+        onTap: onTap,
         onDismiss: () {
-          overlayEntry.remove();
+          overlayEntry?.remove();
+          overlayEntry = null;
         },
       ),
     );
 
-    overlayState.insert(overlayEntry);
+    overlayState.insert(overlayEntry!);
   }
 }
 
@@ -31,12 +35,14 @@ class _PushNotificationOverlay extends StatefulWidget {
   final String title;
   final String body;
   final String category;
+  final VoidCallback? onTap;
   final VoidCallback onDismiss;
 
   const _PushNotificationOverlay({
     required this.title,
     required this.body,
     required this.category,
+    this.onTap,
     required this.onDismiss,
   });
 
@@ -76,6 +82,7 @@ class _PushNotificationOverlayState extends State<_PushNotificationOverlay>
   }
 
   void _dismiss() async {
+    if (!mounted) return;
     await _controller.reverse();
     widget.onDismiss();
   }
@@ -123,7 +130,13 @@ class _PushNotificationOverlayState extends State<_PushNotificationOverlay>
         position: _offsetAnimation,
         child: Material(
           color: Colors.transparent,
-          child: Container(
+          child: GestureDetector(
+            onTap: () {
+              final cb = widget.onTap;
+              _dismiss();
+              cb?.call();
+            },
+            child: Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: const Color(0xFF1E293B), // Premium dark background
@@ -190,6 +203,7 @@ class _PushNotificationOverlayState extends State<_PushNotificationOverlay>
                 ),
               ],
             ),
+          ),
           ),
         ),
       ),

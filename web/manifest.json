@@ -1,6 +1,6 @@
 {
-    "name": "mspay",
-    "short_name": "mspay",
+    "name": "PayLenze",
+    "short_name": "PayLenze",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

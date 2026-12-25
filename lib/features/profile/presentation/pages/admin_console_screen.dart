@@ -16,9 +16,18 @@ import 'package:mspay/features/profile/presentation/pages/admin/admin_accounting
 import 'package:mspay/features/profile/presentation/pages/admin/admin_marketing_tab.dart';
 import 'package:mspay/features/profile/presentation/pages/admin/admin_pricing_tab.dart';
 import 'package:mspay/features/profile/presentation/pages/admin/admin_providers_tab.dart';
+import 'package:mspay/features/profile/presentation/pages/admin/admin_budgets_tab.dart';
+import 'package:mspay/features/profile/presentation/pages/admin/admin_logs_tab.dart';
+import 'package:mspay/core/theme/theme_provider.dart';
+import 'package:mspay/features/profile/presentation/pages/profile_screen.dart';
+import 'package:mspay/features/dashboard/presentation/pages/main_navigation_holder.dart';
+import 'package:mspay/features/auth/presentation/state/auth_provider.dart';
+import 'package:provider/provider.dart';
 
 class AdminConsoleScreen extends StatefulWidget {
-  const AdminConsoleScreen({super.key});
+  final bool isRootHome;
+
+  const AdminConsoleScreen({super.key, this.isRootHome = false});
 
   @override
   State<AdminConsoleScreen> createState() => _AdminConsoleScreenState();
@@ -46,29 +55,23 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
 
   // Registered Users Management State
   List<Map<String, dynamic>> _registeredUsers = [];
-  List<Map<String, dynamic>> _allProfiles = [];
   bool _isLoadingUsers = false;
   Map<String, dynamic>? _selectedUserForTx;
   String _currentUserRole = 'admin';
 
-  // Settlement Ledgers State
+  // Settlement Ledgers & Budgets State
   List<Map<String, dynamic>> _settlementLedgers = [];
+  List<Map<String, dynamic>> _allBudgets = [];
+  List<Map<String, dynamic>> _activeBudgets = [];
+  List<Map<String, dynamic>> _scheduledBulkSubs = [];
   bool _isLoadingSettlements = false;
+  bool _isLoadingBudgets = false;
+  Timer? _adminPendingPollTimer;
+  bool _isPollingPendingAdmin = false;
 
-  // VTPass Wallet Balance State
-  double? _vtpassBalance;
-  bool _isLoadingVTPassBalance = false;
-
-  // Marketing State
-  final _announcementTitleController = TextEditingController();
-  final _announcementBodyController = TextEditingController();
-  bool _isPublishing = false;
-
-  // Marketing Banners State
-  final _bannerImageUrlController = TextEditingController();
-  final _bannerTitleController = TextEditingController();
-  final _bannerActionUrlController = TextEditingController();
-  bool _isSavingBanner = false;
+  // Multi-provider Vending Float State (keyed by 'clubkonnect' / 'vtpass')
+  Map<String, Map<String, dynamic>> _vendingBalances = {};
+  bool _isLoadingVendingBalances = false;
 
   // Pricing State
   final _electricityFeeController = TextEditingController();
@@ -104,27 +107,24 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 8, vsync: this);
+    _tabController = TabController(length: 11, vsync: this);
     _tabController.addListener(() {
       if (mounted) {
         setState(() {});
       }
     });
     _loadOperationsData();
+    _startAdminPendingAutoRequery();
   }
 
   @override
   void dispose() {
+    _adminPendingPollTimer?.cancel();
     _tabController.dispose();
-    _announcementTitleController.dispose();
-    _announcementBodyController.dispose();
     _electricityFeeController.dispose();
     _cableFeeController.dispose();
     _transferFeeController.dispose();
     _pointsRateController.dispose();
-    _bannerImageUrlController.dispose();
-    _bannerTitleController.dispose();
-    _bannerActionUrlController.dispose();
 
     _airtimeMarkupPercentController.dispose();
     _airtimeMarkupFlatController.dispose();
@@ -152,305 +152,133 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
     super.dispose();
   }
 
-  /// Loads platform-wide operations and transaction statistics from Supabase
+  /// Loads platform-wide operations and transaction statistics in parallel for speed.
   Future<void> _loadOperationsData() async {
     setState(() {
       _isLoadingTickets = true;
       _isLoadingTransactions = true;
-    });
-
-    try {
-      final uid = SupabaseService.client.auth.currentUser?.id;
-      if (uid != null) {
-        final profileRes = await SupabaseService.client.from('profiles').select('role').eq('id', uid).maybeSingle();
-        if (profileRes != null && profileRes['role'] != null) {
-          _currentUserRole = profileRes['role'].toString().toLowerCase();
-        }
-      }
-
-      // 1. Fetch support tickets (join with profile metadata)
-      final ticketsResponse = await SupabaseService.client
-          .from('support_tickets')
-          .select('*, profiles(full_name, email)')
-          .order('created_at', ascending: false);
-
-      if (ticketsResponse != null) {
-        _tickets = List<Map<String, dynamic>>.from(ticketsResponse);
-      }
-    } catch (e) {
-      debugPrint(
-        'Supabase support tickets fetch failed, utilizing fallback mocks: $e',
-      );
-      // Mock fallback data to ensure the admin experience is testable
-      _tickets = [
-        {
-          'id': '#TKT-19283',
-          'title': 'Failed Electricity Token Vending',
-          'description':
-              'Paid ₦5,000 for prepaid meter but token was not returned.',
-          'status': 'escalated',
-          'created_at': '2026-07-06T10:10:00Z',
-          'profiles': {
-            'full_name': 'Darlington Nnamdi',
-            'email': 'darlington@lushfintech.com',
-          },
-        },
-        {
-          'id': '#TKT-18872',
-          'title': 'Double Credit Wallet Dispute',
-          'description':
-              'Customer claims bank transfer charged twice but wallet credited once.',
-          'status': 'escalated',
-          'created_at': '2026-07-06T08:24:00Z',
-          'profiles': {
-            'full_name': 'Emerald Johnson',
-            'email': 'emerald@paylenses.com',
-          },
-        },
-        {
-          'id': '#TKT-17631',
-          'title': 'Withdrawal Delays',
-          'description':
-              'Bank transfer withdrawal takes more than 15 minutes to clear.',
-          'status': 'resolved',
-          'created_at': '2026-07-05T14:40:00Z',
-          'profiles': {
-            'full_name': 'Joel Odufu',
-            'email': 'joel@paylenses.com',
-          },
-        },
-      ];
-    } finally {
-      setState(() {
-        _isLoadingTickets = false;
-      });
-    }
-
-    try {
-      // 2. Fetch platform transactions
-      final txResponse = await SupabaseService.client
-          .from('transactions')
-          .select(
-            '*, profiles(full_name, email), settlement_ledger(vtpass_cost, intake_amount, net_profit, expected_paystack_settlement)',
-          )
-          .order('created_at', ascending: false);
-
-      if (txResponse != null) {
-        _systemTransactions = List<Map<String, dynamic>>.from(txResponse);
-      }
-    } catch (e) {
-      debugPrint(
-        'Supabase transaction audit fetch failed, utilizing fallback mocks: $e',
-      );
-      // Mock fallback transactions
-      _systemTransactions = [
-        {
-          'id': 'tx-1',
-          'title': 'MTN SME 1GB purchase',
-          'subtitle': '09012345678',
-          'amount': -250.00,
-          'category': 'bills',
-          'status': 'success',
-          'reference': 'REF-98127391',
-          'created_at': '2026-07-06T11:20:00Z',
-          'profiles': {
-            'full_name': 'Darlington Nnamdi',
-            'email': 'darl@paylenses.com',
-          },
-          'settlement_ledger': [
-            {
-              'vtpass_cost': 235.00,
-              'intake_amount': 250.00,
-              'net_profit': 10.00,
-              'expected_paystack_settlement': 250.00,
-            },
-          ],
-        },
-        {
-          'id': 'tx-2',
-          'title': 'Wallet Funding via Wema Dedicated Transfer',
-          'subtitle': 'Paystack Settle',
-          'amount': 20000.00,
-          'category': 'wallet',
-          'status': 'success',
-          'reference': 'REF-72635182',
-          'created_at': '2026-07-06T10:45:00Z',
-          'profiles': {
-            'full_name': 'Emerald Johnson',
-            'email': 'emerald@paylenses.com',
-          },
-          'settlement_ledger': [
-            {
-              'vtpass_cost': null,
-              'intake_amount': 20000.00,
-              'net_profit': -300.00,
-              'expected_paystack_settlement': 19700.00,
-            },
-          ],
-        },
-        {
-          'id': 'tx-3',
-          'title': 'Transfer to Wema Bank',
-          'subtitle': '0192837465',
-          'amount': -15000.00,
-          'category': 'transfers',
-          'status': 'success',
-          'reference': 'REF-16527183',
-          'created_at': '2026-07-06T09:15:00Z',
-          'profiles': {
-            'full_name': 'Joel Odufu',
-            'email': 'joel@paylenses.com',
-          },
-          'settlement_ledger': [
-            {
-              'vtpass_cost': 15000.00,
-              'intake_amount': 15000.00,
-              'net_profit': 0.00,
-              'expected_paystack_settlement': 15000.00,
-            },
-          ],
-        },
-      ];
-    } finally {
-      setState(() {
-        _isLoadingTransactions = false;
-      });
-    }
-
-    // 3. Fetch settlement reconciliation logs
-    setState(() {
       _isLoadingSettlements = true;
-    });
-
-    try {
-      final settleResponse = await SupabaseService.client
-          .from('settlement_ledger')
-          .select('*, transactions(title, subtitle, reference, provider)')
-          .order('created_at', ascending: false);
-
-      if (settleResponse != null) {
-        _settlementLedgers = List<Map<String, dynamic>>.from(settleResponse);
-      }
-    } catch (e) {
-      debugPrint(
-        'Supabase settlement ledger fetch failed: $e. Using mock fallback.',
-      );
-      _settlementLedgers = [
-        {
-          'id': 'settle-1',
-          'transaction_id': 'tx-1',
-          'user_id': 'user-1',
-          'intake_amount': 2000.0,
-          'expected_paystack_settlement': 1970.0,
-          'vtpass_cost': 1940.0,
-          'net_profit': 30.0,
-          'reconciliation_status': 'pending',
-          'created_at': '2026-07-06T11:20:00Z',
-          'transactions': {
-            'title': 'MTN Airtime ₦2,000',
-            'subtitle': '08149204910',
-            'reference': 'VTP-98201482',
-            'provider': 'VTPass',
-          },
-        },
-        {
-          'id': 'settle-2',
-          'transaction_id': 'tx-2',
-          'user_id': 'user-2',
-          'intake_amount': 5000.0,
-          'expected_paystack_settlement': 4925.0,
-          'vtpass_cost': null,
-          'net_profit': -75.0,
-          'reconciliation_status': 'matched',
-          'created_at': '2026-07-06T10:45:00Z',
-          'transactions': {
-            'title': 'Wallet Funding',
-            'subtitle': 'Bank Transfer via Wema Bank',
-            'reference': 'REF-72635182',
-            'provider': 'Paystack',
-          },
-        },
-      ];
-    } finally {
-      setState(() {
-        _isLoadingSettlements = false;
-      });
-    }
-
-    // 4. Fetch VTPass vending balance
-    setState(() {
-      _isLoadingVTPassBalance = true;
-    });
-    try {
-      final bal = await VtPassService.fetchBalance();
-      if (bal != null) {
-        setState(() {
-          _vtpassBalance = bal;
-        });
-      }
-    } catch (e) {
-      debugPrint('Failed to load VTPass balance: $e');
-    } finally {
-      setState(() {
-        _isLoadingVTPassBalance = false;
-      });
-    }
-
-    // 5. Fetch registered system users
-    setState(() {
+      _isLoadingBudgets = true;
+      _isLoadingVendingBalances = true;
       _isLoadingUsers = true;
     });
-    try {
-      final usersRes = await SupabaseService.client
-          .from('profiles')
-          .select('*')
-          .order('created_at', ascending: false);
 
-      if (usersRes != null) {
-        _registeredUsers = List<Map<String, dynamic>>.from(usersRes);
-      }
-    } catch (e) {
-      debugPrint('Supabase profiles fetch failed: $e. Using fallback mocks.');
-      _registeredUsers = [
-        {
-          'id': 'usr-101',
-          'full_name': 'Darlington Nnamdi',
-          'email': 'darlington@lushfintech.com',
-          'phone': '+2349012345678',
-          'wallet_balance': 145000.0,
-          'cashback_balance': 2500.0,
-          'role': 'admin',
-          'created_at': '2026-06-01T09:00:00Z',
-        },
-        {
-          'id': 'usr-102',
-          'full_name': 'Emerald Johnson',
-          'email': 'emerald@paylenses.com',
-          'phone': '+2348023456789',
-          'wallet_balance': 52300.0,
-          'cashback_balance': 1200.0,
-          'role': 'user',
-          'created_at': '2026-06-15T14:20:00Z',
-        },
-        {
-          'id': 'usr-103',
-          'full_name': 'Joel Odufu',
-          'email': 'joel@paylenses.com',
-          'phone': '+2347034567890',
-          'wallet_balance': 89000.0,
-          'cashback_balance': 4500.0,
-          'role': 'user',
-          'created_at': '2026-06-20T11:10:00Z',
-        },
-      ];
-    } finally {
-      setState(() {
-        _isLoadingUsers = false;
-      });
-    }
+    await Future.wait([
+      () async {
+        try {
+          final uid = SupabaseService.client.auth.currentUser?.id;
+          if (uid != null) {
+            final profileRes = await SupabaseService.client
+                .from('profiles')
+                .select('role')
+                .eq('id', uid)
+                .maybeSingle();
+            if (profileRes != null && profileRes['role'] != null) {
+              _currentUserRole = profileRes['role'].toString().toLowerCase();
+            }
+          }
 
-    // 6. Fetch third-party provider configurations
-    await _loadProviderConfigs();
+          final ticketsResponse = await SupabaseService.client
+              .from('support_tickets')
+              .select('*, profiles!profile_id(full_name, phone, email, avatar_url), assignee:profiles!assigned_to(full_name, role)')
+              .order('created_at', ascending: false);
+          _tickets = List<Map<String, dynamic>>.from(ticketsResponse);
+        } catch (e) {
+          debugPrint('Supabase support tickets fetch failed: $e');
+        } finally {
+          if (mounted) setState(() => _isLoadingTickets = false);
+        }
+      }(),
+      () async {
+        try {
+          final txResponse = await SupabaseService.client
+              .from('transactions')
+              .select(
+                '*, profiles(full_name, phone, email), settlement_ledger(entry_type, vtpass_cost, intake_amount, net_profit, expected_paystack_settlement, markup_amount, cashback_cost, gateway_fee, reconciliation_status, notes)',
+              )
+              .order('created_at', ascending: false)
+              .limit(1000);
+          _systemTransactions = List<Map<String, dynamic>>.from(txResponse);
+        } catch (e) {
+          debugPrint('Supabase transaction audit fetch failed: $e');
+        } finally {
+          if (mounted) setState(() => _isLoadingTransactions = false);
+        }
+      }(),
+      () async {
+        try {
+          final settleResponse = await SupabaseService.client
+              .from('settlement_ledger')
+              .select('*, transactions(title, subtitle, reference, provider, category, status, amount)')
+              .order('created_at', ascending: false)
+              .limit(1000);
+          _settlementLedgers = List<Map<String, dynamic>>.from(settleResponse);
+        } catch (e) {
+          debugPrint('Supabase settlement ledger fetch failed: $e');
+        } finally {
+          if (mounted) setState(() => _isLoadingSettlements = false);
+        }
+      }(),
+      () async {
+        try {
+          final results = await Future.wait([
+            SupabaseService.client
+                .from('budgets')
+                .select('*')
+                .order('created_at', ascending: false)
+                .limit(1000),
+            SupabaseService.client
+                .from('scheduled_bulk_subscriptions')
+                .select('*')
+                .order('created_at', ascending: false)
+                .limit(1000),
+          ]);
+          _allBudgets = List<Map<String, dynamic>>.from(results[0]);
+          _activeBudgets = _allBudgets
+              .where((b) => (b['status'] ?? '').toString().toLowerCase() == 'active')
+              .toList();
+          _scheduledBulkSubs = List<Map<String, dynamic>>.from(results[1]);
+        } catch (e) {
+          debugPrint('Supabase budgets/bulk schedules fetch failed: $e');
+        } finally {
+          if (mounted) setState(() => _isLoadingBudgets = false);
+        }
+      }(),
+      () async {
+        try {
+          final results = await Future.wait([
+            VtPassService.fetchProviderBalance(provider: 'clubkonnect'),
+            VtPassService.fetchProviderBalance(provider: 'vtpass'),
+          ]);
+          final next = <String, Map<String, dynamic>>{};
+          for (final item in results) {
+            if (item != null) {
+              next[(item['provider'] ?? '').toString().toLowerCase()] = item;
+            }
+          }
+          _vendingBalances = next;
+        } catch (e) {
+          debugPrint('Failed to load vending provider balances: $e');
+        } finally {
+          if (mounted) setState(() => _isLoadingVendingBalances = false);
+        }
+      }(),
+      () async {
+        try {
+          final usersRes = await SupabaseService.client
+              .from('profiles')
+              .select('*')
+              .order('created_at', ascending: false)
+              .limit(1000);
+          _registeredUsers = List<Map<String, dynamic>>.from(usersRes);
+        } catch (e) {
+          debugPrint('Supabase profiles fetch failed: $e');
+        } finally {
+          if (mounted) setState(() => _isLoadingUsers = false);
+        }
+      }(),
+      _loadProviderConfigs(),
+    ]);
   }
 
   Future<void> _loadProviderConfigs() async {
@@ -493,25 +321,25 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
         isActive: true,
         isPrimary: true,
         environment: 'live',
-        apiKey: 'CK_LIVE_KEY_892317',
+        apiKey: '',
         publicKey: '',
         secretKey: '',
-        userIdVal: 'CK109283',
-        baseUrl: 'https://www.clubkonnect.com/api',
+        userIdVal: '',
+        baseUrl: 'https://api.nellobytesystems.com/v1',
         webhookSecret: '',
         serviceVerticals: ['airtime', 'data', 'cable', 'electricity'],
       ),
       ProviderConfigModel(
         id: 'vtpass',
-        name: 'VTPass API (Next Focus)',
+        name: 'VTPass API',
         category: 'vending',
-        isActive: true,
+        isActive: false,
         isPrimary: false,
         environment: 'live',
-        apiKey: 'pk_live_vtpass_891237',
-        publicKey: 'pub_vtpass_91283',
+        apiKey: '',
+        publicKey: '',
         secretKey: '',
-        userIdVal: 'vtpass_user_01',
+        userIdVal: '',
         baseUrl: 'https://vtpass.com/api',
         webhookSecret: '',
         serviceVerticals: ['airtime', 'data', 'cable', 'electricity'],
@@ -523,8 +351,8 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
         isActive: true,
         isPrimary: true,
         environment: 'live',
-        apiKey: 'sk_live_paystack_98127391',
-        publicKey: 'pk_live_paystack_19283719',
+        apiKey: '',
+        publicKey: '',
         secretKey: '',
         userIdVal: '',
         baseUrl: 'https://api.paystack.co',
@@ -538,8 +366,8 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
         isActive: false,
         isPrimary: false,
         environment: 'sandbox',
-        apiKey: 'MK_TEST_MONNIFY_10293',
-        publicKey: 'PK_TEST_MONNIFY_91283',
+        apiKey: '',
+        publicKey: '',
         secretKey: '',
         userIdVal: '',
         baseUrl: 'https://sandbox.monnify.com/api',
@@ -553,8 +381,8 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
         isActive: false,
         isPrimary: false,
         environment: 'sandbox',
-        apiKey: 'FLWSECK-test-102938102938',
-        publicKey: 'FLWPUBK-test-102938',
+        apiKey: '',
+        publicKey: '',
         secretKey: '',
         userIdVal: '',
         baseUrl: 'https://api.flutterwave.com/v3',
@@ -706,32 +534,82 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
     }
   }
 
-  /// Resolves an escalated support ticket
+  /// Resolves an escalated support ticket via audited RPC (notifies client & logs timeline event)
   Future<void> _resolveTicket(String ticketId) async {
     try {
-      await SupabaseService.client
-          .from('support_tickets')
-          .update({'status': 'resolved'})
-          .eq('id', ticketId);
+      await SupabaseService.client.rpc('support_update_ticket', params: {
+        'p_ticket_id': ticketId,
+        'p_status': 'resolved',
+        'p_resolution_note': 'Issue resolved by PayLenze Admin.',
+      });
+      await _loadOperationsData();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Ticket $ticketId resolved & customer notified!'),
+            backgroundColor: AppColors.successGreen,
+          ),
+        );
+      }
     } catch (e) {
-      debugPrint(
-        'Supabase resolve update failed, executing local state update: $e',
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to resolve ticket: $e'),
+            backgroundColor: AppColors.errorRed,
+          ),
+        );
+      }
     }
+  }
 
-    setState(() {
-      final index = _tickets.indexWhere((t) => t['id'] == ticketId);
-      if (index != -1) {
-        _tickets[index]['status'] = 'resolved';
+  /// Requeries a pending/disputed transaction on its original provider via the Edge Function
+  Future<Map<String, dynamic>?> _requeryTransaction(String vendorRef) async {
+    try {
+      final response = await SupabaseService.client.functions.invoke(
+        'vtpass',
+        body: {
+          'endpoint': 'requery',
+          'body': {'vendor_reference': vendorRef},
+        },
+      );
+      if (response.status == 200 && response.data is Map) {
+        return Map<String, dynamic>.from(response.data as Map);
+      }
+    } catch (e) {
+      debugPrint('Admin requery failed ($vendorRef): $e');
+    }
+    return null;
+  }
+
+  /// Automatically requeries pending bills with a vendor_reference every 45s while console is open
+  void _startAdminPendingAutoRequery() {
+    _adminPendingPollTimer?.cancel();
+    _adminPendingPollTimer = Timer.periodic(const Duration(seconds: 45), (_) async {
+      if (!mounted || _isPollingPendingAdmin) return;
+      final pendingBills = _systemTransactions.where((tx) {
+        final st = (tx['status'] ?? '').toString().toLowerCase();
+        final cat = (tx['category'] ?? '').toString().toLowerCase();
+        final ref = (tx['vendor_reference'] ?? '').toString().trim();
+        return cat == 'bills' && st == 'pending' && ref.isNotEmpty;
+      }).toList();
+      if (pendingBills.isEmpty) return;
+
+      _isPollingPendingAdmin = true;
+      bool anyChanged = false;
+      try {
+        for (final tx in pendingBills) {
+          final res = await _requeryTransaction(tx['vendor_reference'].toString());
+          final finalSt = (res?['status'] ?? 'pending').toString().toLowerCase();
+          if (finalSt == 'success' || finalSt == 'failed') anyChanged = true;
+        }
+        if (anyChanged && mounted) {
+          await _loadOperationsData();
+        }
+      } finally {
+        _isPollingPendingAdmin = false;
       }
     });
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Ticket $ticketId resolved successfully!'),
-        backgroundColor: AppColors.successGreen,
-      ),
-    );
   }
 
   /// Updates a transaction's status (e.g. pending → success)
@@ -828,6 +706,8 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
   void _showReconciliationDialog(Map<String, dynamic> ledger) {
     final String ledgerId = ledger['id'];
     final currentStatus = ledger['reconciliation_status'] ?? 'pending';
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activeRadioColor = isDark ? const Color(0xFF3B8C6C) : AppColors.primaryForest;
 
     showDialog(
       context: context,
@@ -861,7 +741,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
                         selectedStatus = val!;
                       });
                     },
-                    activeColor: AppColors.primaryForest,
+                    activeColor: activeRadioColor,
                   ),
                   RadioListTile<String>(
                     title: const Text(
@@ -875,7 +755,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
                         selectedStatus = val!;
                       });
                     },
-                    activeColor: AppColors.primaryForest,
+                    activeColor: activeRadioColor,
                   ),
                   RadioListTile<String>(
                     title: const Text(
@@ -889,7 +769,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
                         selectedStatus = val!;
                       });
                     },
-                    activeColor: AppColors.primaryForest,
+                    activeColor: activeRadioColor,
                   ),
                 ],
               ),
@@ -920,43 +800,6 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
     );
   }
 
-  /// Publishes a new marketing announcement to the system
-  Future<void> _publishAnnouncement() async {
-    final title = _announcementTitleController.text.trim();
-    final body = _announcementBodyController.text.trim();
-
-    if (title.isEmpty || body.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter both announcement title and body'),
-          backgroundColor: AppColors.errorRed,
-        ),
-      );
-      return;
-    }
-
-    setState(() {
-      _isPublishing = true;
-    });
-
-    // Simulate database broadcast settlement delay
-    await Future.delayed(const Duration(milliseconds: 800));
-
-    _announcementTitleController.clear();
-    _announcementBodyController.clear();
-
-    setState(() {
-      _isPublishing = false;
-    });
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Marketing announcement broadcast successfully!'),
-        backgroundColor: AppColors.successGreen,
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -968,7 +811,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
       return Scaffold(
         body: Container(
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF0C1013) : const Color(0xFFF8F9FA),
+            color: isDark ? const Color(0xFF0F1115) : const Color(0xFFF8F9FA),
           ),
           child: Row(
             children: [
@@ -997,26 +840,35 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
                         children: [
                           AdminDashboardTab(
                             systemTransactions: _systemTransactions,
-                            allProfiles: _allProfiles,
+                            allProfiles: _registeredUsers,
+                            activeBudgets: _activeBudgets,
                             tickets: _tickets,
+                            vendingBalances: _vendingBalances,
                             onRefresh: _loadOperationsData,
                             onNavigateTab: (index) => _tabController.animateTo(index),
                           ),
                           AdminOperationsTab(
                             tickets: _tickets,
                             systemTransactions: _systemTransactions,
+                            allBudgets: _allBudgets,
                             isLoadingTickets: _isLoadingTickets,
                             isLoadingTransactions: _isLoadingTransactions,
                             onRefresh: _loadOperationsData,
                             onResolveTicket: _resolveTicket,
+                            onRequeryTransaction: _requeryTransaction,
+                            onRefundTransaction: _refundTransaction,
+                            onUpdateTxStatus: _updateTransactionStatus,
+                            isAdminView: _currentUserRole == 'admin',
                           ),
                           AdminTransactionsTab(
                             systemTransactions: _systemTransactions,
+                            allBudgets: _allBudgets,
                             isLoadingTransactions: _isLoadingTransactions,
                             selectedUserForTx: _selectedUserForTx,
                             onRefresh: _loadOperationsData,
                             onUpdateStatus: _updateTransactionStatus,
                             onRefundTransaction: _refundTransaction,
+                            onRequeryTransaction: _requeryTransaction,
                             onClearUserFilter: () => setState(() => _selectedUserForTx = null),
                           ),
                           AdminUsersTab(
@@ -1032,21 +884,17 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
                           AdminAccountingTab(
                             systemTransactions: _systemTransactions,
                             settlementLedgers: _settlementLedgers,
+                            allProfiles: _registeredUsers,
+                            activeBudgets: _activeBudgets,
                             isLoadingSettlements: _isLoadingSettlements,
-                            vtpassBalance: _vtpassBalance,
-                            isLoadingVTPassBalance: _isLoadingVTPassBalance,
-                            onVTPassBalanceFetched: (bal) => setState(() => _vtpassBalance = bal),
+                            vendingBalances: _vendingBalances,
+                            isLoadingVendingBalances: _isLoadingVendingBalances,
+                            onVendingBalancesFetched: (balances) => setState(() => _vendingBalances = balances),
+                            onUpdateReconciliation: _updateReconciliationStatus,
+                            onRefresh: _loadOperationsData,
                           ),
                           AdminMarketingTab(
-                            announcementTitleController: _announcementTitleController,
-                            announcementBodyController: _announcementBodyController,
-                            bannerImageUrlController: _bannerImageUrlController,
-                            bannerTitleController: _bannerTitleController,
-                            bannerActionUrlController: _bannerActionUrlController,
-                            isPublishing: _isPublishing,
-                            isSavingBanner: _isSavingBanner,
-                            onPublishAnnouncement: _publishAnnouncement,
-                            onAddBanner: () async => setState(() => _isSavingBanner = true),
+                            registeredUsers: _registeredUsers,
                           ),
                           AdminPricingTab(
                             electricityFeeController: _electricityFeeController,
@@ -1087,6 +935,15 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
                             onSaveProvider: _saveProviderConfig,
                             onToggleObscure: (id, wasObscured) => setState(() => _obscureKeys[id] = !wasObscured),
                           ),
+                          AdminBudgetsTab(
+                            allBudgets: _allBudgets,
+                            scheduledBulkSubs: _scheduledBulkSubs,
+                            registeredUsers: _registeredUsers,
+                            isLoading: _isLoadingBudgets,
+                            onRefresh: _loadOperationsData,
+                          ),
+                          const AdminLogsTab(),
+                          const ProfileScreen(isEmbeddedInAdmin: true),
                         ],
                       ),
                     ),
@@ -1099,94 +956,103 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
       );
     }
 
-    // Mobile Viewport (Original Scaffold)
+    // Mobile Viewport with Left-Sliding Hamburger Drawer (all 11 sections, zero truncation)
+    const mobileTabTitles = [
+      'Overview',
+      'Support Desk',
+      'Transactions',
+      'Users',
+      'Accounting',
+      'Marketing',
+      'Pricing & Fees',
+      'Providers',
+      'Budgets & Auto',
+      'Activity Logs',
+      'My Profile',
+    ];
+    final currentTitle = (_tabController.index >= 0 && _tabController.index < mobileTabTitles.length)
+        ? mobileTabTitles[_tabController.index]
+        : 'Admin Console';
+
     return Scaffold(
+      drawer: _buildMobileDrawer(context, isDark, textTheme),
       appBar: AppBar(
-        backgroundColor: AppColors.primaryForest,
+        backgroundColor: isDark ? const Color(0xFF161920) : AppColors.primaryForest,
         foregroundColor: Colors.white,
-        title: const Text(
-          'Admin Console',
-          style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 0.5),
-        ),
-        bottom: TabBar(
-          controller: _tabController,
-          labelColor: AppColors.accentLime,
-          unselectedLabelColor: Colors.white70,
-          indicatorColor: AppColors.accentLime,
-          tabs: [
-            const Tab(
-              icon: Icon(LucideIcons.layoutDashboard),
-              text: 'Dashboard',
-            ),
-            Tab(
-              icon: Badge(
-                isLabelVisible: _tickets.any((t) => t['admin_unread'] == true),
-                backgroundColor: AppColors.errorRed,
-                child: const Icon(LucideIcons.headphones),
+        elevation: 0,
+        title: Row(
+          children: [
+            Flexible(
+              child: Text(
+                currentTitle,
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16.5),
+                overflow: TextOverflow.ellipsis,
               ),
-              text: 'Support Desk',
             ),
-            const Tab(
-              icon: Icon(LucideIcons.listOrdered),
-              text: 'Transactions',
-            ),
-            const Tab(
-              icon: Icon(LucideIcons.users),
-              text: 'Users',
-            ),
-            const Tab(icon: Icon(LucideIcons.barChart2), text: 'Accounting'),
-            const Tab(icon: Icon(LucideIcons.megaphone), text: 'Marketing'),
-            const Tab(icon: Icon(LucideIcons.sliders), text: 'Pricing'),
-            const Tab(icon: Icon(LucideIcons.keyRound), text: 'Providers'),
+            if (_tickets.any((t) => t['admin_unread'] == true) && _tabController.index != 1) ...[
+              const SizedBox(width: 6),
+              Container(
+                width: 8,
+                height: 8,
+                decoration: const BoxDecoration(color: AppColors.errorRed, shape: BoxShape.circle),
+              ),
+            ],
           ],
         ),
         actions: [
           IconButton(
-            icon: const Icon(LucideIcons.fileText, size: 20),
-            tooltip: 'Developer Documentation',
+            icon: Icon(isDark ? LucideIcons.sun : LucideIcons.moon, size: 19),
+            tooltip: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
             onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => const InAppDocumentationScreen(),
-                ),
-              );
+              Provider.of<ThemeProvider>(context, listen: false).toggleTheme(!isDark);
             },
           ),
           IconButton(
-            icon: const Icon(LucideIcons.refreshCw, size: 20),
+            icon: const Icon(LucideIcons.refreshCw, size: 19),
+            tooltip: 'Refresh Data',
             onPressed: _loadOperationsData,
           ),
         ],
       ),
       body: Container(
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF0C1013) : const Color(0xFFF8F9FA),
+          color: isDark ? const Color(0xFF0F1115) : const Color(0xFFF8F9FA),
         ),
         child: TabBarView(
           controller: _tabController,
+          physics: const NeverScrollableScrollPhysics(),
           children: [
             AdminDashboardTab(
               systemTransactions: _systemTransactions,
-              allProfiles: _allProfiles,
+              allProfiles: _registeredUsers,
+              activeBudgets: _activeBudgets,
               tickets: _tickets,
+              vendingBalances: _vendingBalances,
               onRefresh: _loadOperationsData,
               onNavigateTab: (index) => _tabController.animateTo(index),
             ),
             AdminOperationsTab(
               tickets: _tickets,
               systemTransactions: _systemTransactions,
+              allBudgets: _allBudgets,
               isLoadingTickets: _isLoadingTickets,
               isLoadingTransactions: _isLoadingTransactions,
               onRefresh: _loadOperationsData,
               onResolveTicket: _resolveTicket,
+              onRequeryTransaction: _requeryTransaction,
+              onRefundTransaction: _refundTransaction,
+              onUpdateTxStatus: _updateTransactionStatus,
+              isAdminView: _currentUserRole == 'admin',
             ),
             AdminTransactionsTab(
               systemTransactions: _systemTransactions,
+              allBudgets: _allBudgets,
               isLoadingTransactions: _isLoadingTransactions,
               selectedUserForTx: _selectedUserForTx,
               onRefresh: _loadOperationsData,
               onUpdateStatus: _updateTransactionStatus,
               onRefundTransaction: _refundTransaction,
+              onRequeryTransaction: _requeryTransaction,
               onClearUserFilter: () => setState(() => _selectedUserForTx = null),
             ),
             AdminUsersTab(
@@ -1202,21 +1068,17 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
             AdminAccountingTab(
               systemTransactions: _systemTransactions,
               settlementLedgers: _settlementLedgers,
+              allProfiles: _registeredUsers,
+              activeBudgets: _activeBudgets,
               isLoadingSettlements: _isLoadingSettlements,
-              vtpassBalance: _vtpassBalance,
-              isLoadingVTPassBalance: _isLoadingVTPassBalance,
-              onVTPassBalanceFetched: (bal) => setState(() => _vtpassBalance = bal),
+              vendingBalances: _vendingBalances,
+              isLoadingVendingBalances: _isLoadingVendingBalances,
+              onVendingBalancesFetched: (balances) => setState(() => _vendingBalances = balances),
+              onUpdateReconciliation: _updateReconciliationStatus,
+              onRefresh: _loadOperationsData,
             ),
             AdminMarketingTab(
-              announcementTitleController: _announcementTitleController,
-              announcementBodyController: _announcementBodyController,
-              bannerImageUrlController: _bannerImageUrlController,
-              bannerTitleController: _bannerTitleController,
-              bannerActionUrlController: _bannerActionUrlController,
-              isPublishing: _isPublishing,
-              isSavingBanner: _isSavingBanner,
-              onPublishAnnouncement: _publishAnnouncement,
-              onAddBanner: () async => setState(() => _isSavingBanner = true),
+              registeredUsers: _registeredUsers,
             ),
             AdminPricingTab(
               electricityFeeController: _electricityFeeController,
@@ -1257,6 +1119,175 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
               onSaveProvider: _saveProviderConfig,
               onToggleObscure: (id, wasObscured) => setState(() => _obscureKeys[id] = !wasObscured),
             ),
+            AdminBudgetsTab(
+              allBudgets: _allBudgets,
+              scheduledBulkSubs: _scheduledBulkSubs,
+              registeredUsers: _registeredUsers,
+              isLoading: _isLoadingBudgets,
+              onRefresh: _loadOperationsData,
+            ),
+            const AdminLogsTab(),
+            const ProfileScreen(isEmbeddedInAdmin: true),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobileDrawer(BuildContext context, bool isDark, TextTheme textTheme) {
+    final activeIndex = _tabController.index;
+    final hasUnread = _tickets.any((t) => t['admin_unread'] == true);
+    final items = <({int index, IconData icon, String label, bool badge})>[
+      (index: 0, icon: LucideIcons.layoutDashboard, label: 'Executive Overview', badge: false),
+      (index: 1, icon: LucideIcons.headphones, label: 'Customer Support', badge: hasUnread),
+      (index: 2, icon: LucideIcons.listOrdered, label: 'Transactions Ledger', badge: false),
+      (index: 3, icon: LucideIcons.users, label: 'Users Management', badge: false),
+      (index: 4, icon: LucideIcons.barChart2, label: 'Accounting & Recon', badge: false),
+      (index: 5, icon: LucideIcons.megaphone, label: 'Marketing & Push', badge: false),
+      (index: 6, icon: LucideIcons.sliders, label: 'Pricing & Fees', badge: false),
+      (index: 7, icon: LucideIcons.keyRound, label: 'Provider API Keys', badge: false),
+      (index: 8, icon: LucideIcons.calendarClock, label: 'Budgets & Schedules', badge: false),
+      (index: 9, icon: LucideIcons.scrollText, label: 'Activity Logs', badge: false),
+      (index: 10, icon: LucideIcons.user, label: 'My Profile', badge: false),
+    ];
+
+    return Drawer(
+      backgroundColor: isDark ? const Color(0xFF161920) : AppColors.primaryForest,
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 14, 14),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppColors.accentLime.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      LucideIcons.shieldAlert,
+                      color: isDark ? const Color(0xFF3B8C6C) : AppColors.accentLime,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'PAYLENZE',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15, letterSpacing: 1),
+                        ),
+                        Text(
+                          'ADMIN CONSOLE',
+                          style: TextStyle(color: AppColors.accentLime, fontWeight: FontWeight.w700, fontSize: 9.5, letterSpacing: 0.8),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(LucideIcons.x, color: Colors.white70, size: 19),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: Colors.white12),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                children: items.map((item) {
+                  final selected = activeIndex == item.index;
+                  final activeBg = isDark ? AppColors.primaryForest : Colors.white;
+                  final activeFg = isDark ? Colors.white : AppColors.primaryForest;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: ListTile(
+                      dense: true,
+                      selected: selected,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      selectedTileColor: activeBg,
+                      leading: Badge(
+                        isLabelVisible: item.badge,
+                        backgroundColor: AppColors.errorRed,
+                        child: Icon(
+                          item.icon,
+                          size: 18,
+                          color: selected ? activeFg : Colors.white70,
+                        ),
+                      ),
+                      title: Text(
+                        item.label,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                          color: selected ? activeFg : Colors.white.withValues(alpha: 0.86),
+                        ),
+                      ),
+                      onTap: () {
+                        Navigator.pop(context);
+                        _tabController.animateTo(item.index);
+                        setState(() {});
+                      },
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+            const Divider(height: 1, color: Colors.white12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Column(
+                children: [
+                  ListTile(
+                    dense: true,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    leading: const Icon(LucideIcons.fileText, size: 18, color: Colors.white70),
+                    title: const Text('Developer Docs', style: TextStyle(color: Colors.white, fontSize: 13)),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const InAppDocumentationScreen()),
+                      );
+                    },
+                  ),
+                  ListTile(
+                    dense: true,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    leading: Icon(widget.isRootHome ? LucideIcons.smartphone : LucideIcons.arrowLeft, size: 18, color: Colors.white70),
+                    title: Text(
+                      widget.isRootHome ? 'Switch to User App' : 'Back to Profile',
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                    ),
+                    onTap: () {
+                      Navigator.pop(context);
+                      if (widget.isRootHome) {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const MainNavigationHolder()),
+                        );
+                      } else {
+                        Navigator.of(context).pop();
+                      }
+                    },
+                  ),
+                  if (widget.isRootHome)
+                    ListTile(
+                      dense: true,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      leading: const Icon(LucideIcons.logOut, size: 18, color: Colors.redAccent),
+                      title: const Text('Log Out', style: TextStyle(color: Colors.redAccent, fontSize: 13, fontWeight: FontWeight.w700)),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Provider.of<AuthProvider>(context, listen: false).signOut();
+                      },
+                    ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -1270,7 +1301,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
       duration: const Duration(milliseconds: 250),
       curve: Curves.easeInOut,
       width: _isSideNavCollapsed ? 76 : 240,
-      color: isDark ? const Color(0xFF13191B) : AppColors.primaryForest,
+      color: isDark ? const Color(0xFF161920) : AppColors.primaryForest,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1288,14 +1319,14 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
                   : MainAxisAlignment.spaceBetween,
               children: [
                 if (!_isSideNavCollapsed) ...[
-                  const Icon(
+                  Icon(
                     LucideIcons.shieldAlert,
-                    color: AppColors.accentLime,
+                    color: isDark ? const Color(0xFF3B8C6C) : AppColors.accentLime,
                     size: 22,
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    'PAYLENSES',
+                    'PAYLENZE',
                     style: textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w900,
                       color: Colors.white,
@@ -1303,9 +1334,9 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
                     ),
                   ),
                 ] else
-                  const Icon(
+                  Icon(
                     LucideIcons.shieldAlert,
-                    color: AppColors.accentLime,
+                    color: isDark ? const Color(0xFF3B8C6C) : AppColors.accentLime,
                     size: 24,
                   ),
               ],
@@ -1391,6 +1422,33 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
                   isDark: isDark,
                   textTheme: textTheme,
                 ),
+                const SizedBox(height: 8),
+                _buildSideNavItem(
+                  index: 8,
+                  icon: LucideIcons.calendarClock,
+                  label: 'Budgets & Subs',
+                  isActive: activeIndex == 8,
+                  isDark: isDark,
+                  textTheme: textTheme,
+                ),
+                const SizedBox(height: 8),
+                _buildSideNavItem(
+                  index: 9,
+                  icon: LucideIcons.scrollText,
+                  label: 'Activity Logs',
+                  isActive: activeIndex == 9,
+                  isDark: isDark,
+                  textTheme: textTheme,
+                ),
+                const SizedBox(height: 8),
+                _buildSideNavItem(
+                  index: 10,
+                  icon: LucideIcons.user,
+                  label: 'My Profile',
+                  isActive: activeIndex == 10,
+                  isDark: isDark,
+                  textTheme: textTheme,
+                ),
               ],
             ),
           ),
@@ -1401,14 +1459,36 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
             child: Column(
               children: [
                 _buildSideNavItem(
-                  index: -1, // Back action
-                  icon: LucideIcons.arrowLeft,
-                  label: 'Back to Profile',
+                  index: -1, // Switch or Back action
+                  icon: widget.isRootHome ? LucideIcons.smartphone : LucideIcons.arrowLeft,
+                  label: widget.isRootHome ? 'User App View' : 'Back to Profile',
                   isActive: false,
                   isDark: isDark,
                   textTheme: textTheme,
-                  onTap: () => Navigator.of(context).pop(),
+                  onTap: () {
+                    if (widget.isRootHome) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const MainNavigationHolder()),
+                      );
+                    } else {
+                      Navigator.of(context).pop();
+                    }
+                  },
                 ),
+                if (widget.isRootHome) ...[
+                  const SizedBox(height: 6),
+                  _buildSideNavItem(
+                    index: -2,
+                    icon: LucideIcons.logOut,
+                    label: 'Log Out',
+                    isActive: false,
+                    isDark: isDark,
+                    textTheme: textTheme,
+                    onTap: () {
+                      Provider.of<AuthProvider>(context, listen: false).signOut();
+                    },
+                  ),
+                ],
                 const SizedBox(height: 8),
                 InkWell(
                   onTap: () {
@@ -1455,7 +1535,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
   }) {
     final activeBgColor = isDark ? AppColors.primaryForest : Colors.white;
     final activeTextColor = isDark ? Colors.white : AppColors.primaryForest;
-    final inactiveTextColor = Colors.white.withOpacity(0.7);
+    final inactiveTextColor = isDark ? const Color(0xFF949DAA) : Colors.white.withValues(alpha: 0.72);
 
     final Widget child = InkWell(
       onTap:
@@ -1526,12 +1606,15 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
     if (activeIndex == 5) title = 'Marketing & Banners Campaigns';
     if (activeIndex == 6) title = 'Pricing & Vending Rules';
     if (activeIndex == 7) title = 'Third-Party Provider Gateways & API Settings';
+    if (activeIndex == 8) title = 'Budgets & Recurring Subscriptions';
+    if (activeIndex == 9) title = 'System Activity & Audit Logs';
+    if (activeIndex == 10) title = 'Admin Profile & Personal Settings';
 
     return Container(
       height: 70,
       padding: const EdgeInsets.symmetric(horizontal: 24.0),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF13191B) : Colors.white,
+        color: isDark ? const Color(0xFF161920) : Colors.white,
         border: Border(
           bottom: BorderSide(
             color: isDark
@@ -1552,56 +1635,47 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
             ),
           ),
           const SizedBox(width: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: (_currentUserRole == 'admin'
-                      ? Colors.purple
-                      : (_currentUserRole == 'accountant'
-                          ? Colors.blue
-                          : (_currentUserRole == 'support' ? Colors.orange : AppColors.primaryForest)))
-                  .withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: (_currentUserRole == 'admin'
-                        ? Colors.purple
-                        : (_currentUserRole == 'accountant'
-                            ? Colors.blue
-                            : (_currentUserRole == 'support' ? Colors.orange : AppColors.primaryForest)))
-                    .withValues(alpha: 0.4),
+          Builder(builder: (context) {
+            final Color roleColor = _currentUserRole == 'admin'
+                ? (isDark ? const Color(0xFFA78BFA) : Colors.purple)
+                : (_currentUserRole == 'accountant'
+                    ? (isDark ? const Color(0xFF60A5FA) : Colors.blue)
+                    : (_currentUserRole == 'support'
+                        ? (isDark ? const Color(0xFFD1A054) : Colors.orange)
+                        : (isDark ? const Color(0xFF949DAA) : AppColors.primaryForest)));
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: roleColor.withValues(alpha: isDark ? 0.16 : 0.12),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: roleColor.withValues(alpha: isDark ? 0.45 : 0.35),
+                ),
               ),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  _currentUserRole == 'admin'
-                      ? LucideIcons.shieldCheck
-                      : (_currentUserRole == 'accountant'
-                          ? LucideIcons.barChart2
-                          : (_currentUserRole == 'support' ? LucideIcons.headphones : LucideIcons.user)),
-                  size: 13,
-                  color: _currentUserRole == 'admin'
-                      ? Colors.purple
-                      : (_currentUserRole == 'accountant'
-                          ? Colors.blue
-                          : (_currentUserRole == 'support' ? Colors.orange : AppColors.primaryForest)),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  _currentUserRole.toUpperCase(),
-                  style: TextStyle(
-                    color: _currentUserRole == 'admin'
-                        ? Colors.purple
+              child: Row(
+                children: [
+                  Icon(
+                    _currentUserRole == 'admin'
+                        ? LucideIcons.shieldCheck
                         : (_currentUserRole == 'accountant'
-                            ? Colors.blue
-                            : (_currentUserRole == 'support' ? Colors.orange : AppColors.primaryForest)),
-                    fontWeight: FontWeight.bold,
-                    fontSize: 10,
+                            ? LucideIcons.barChart2
+                            : (_currentUserRole == 'support' ? LucideIcons.headphones : LucideIcons.user)),
+                    size: 13,
+                    color: roleColor,
                   ),
-                ),
-              ],
-            ),
-          ),
+                  const SizedBox(width: 6),
+                  Text(
+                    _currentUserRole.toUpperCase(),
+                    style: TextStyle(
+                      color: roleColor,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 10,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
           const Spacer(),
           ElevatedButton.icon(
             onPressed: () {
@@ -1611,17 +1685,27 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
                 ),
               );
             },
-            icon: const Icon(LucideIcons.fileText, size: 16),
+            icon: const Icon(LucideIcons.fileText, size: 15),
             label: const Text('Developer Documentation'),
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.accentLime,
-              foregroundColor: AppColors.textDark,
+              backgroundColor: AppColors.primaryForest,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
               ),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
+          IconButton(
+            icon: Icon(isDark ? LucideIcons.sun : LucideIcons.moon, size: 19),
+            color: isDark ? Colors.white70 : AppColors.textDark,
+            onPressed: () {
+              Provider.of<ThemeProvider>(context, listen: false).toggleTheme(!isDark);
+            },
+            tooltip: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+          ),
+          const SizedBox(width: 4),
           IconButton(
             icon: const Icon(LucideIcons.refreshCw, size: 20),
             color: isDark ? Colors.white70 : AppColors.textDark,

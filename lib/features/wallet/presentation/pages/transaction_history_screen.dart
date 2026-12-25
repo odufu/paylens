@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import 'package:mspay/core/constants/app_colors.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/core/utils/currency_formatter.dart';
 import 'package:mspay/features/wallet/presentation/state/wallet_provider.dart';
 import 'package:mspay/features/wallet/data/models/transaction_model.dart';
@@ -23,8 +24,8 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
 
-  final List<String> _categoryFilters = ['All', 'Transfers', 'Bills', 'Wallet'];
-  final List<String> _statusFilters = ['All', 'Success', 'Pending', 'Failed'];
+  final List<String> _categoryFilters = ['All', 'Transfers', 'Bills', 'Wallet', 'Budget'];
+  final List<String> _statusFilters = ['All', 'Success', 'Pending', 'Scheduled', 'Cancelled', 'Failed'];
 
   @override
   void dispose() {
@@ -42,6 +43,8 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
         matchesCategory = tx.category == TransactionCategory.bills;
       } else if (_activeCategoryFilter == 'Wallet') {
         matchesCategory = tx.category == TransactionCategory.wallet;
+      } else if (_activeCategoryFilter == 'Budget') {
+        matchesCategory = tx.category == TransactionCategory.budget;
       }
 
       // 2. Status filter
@@ -50,6 +53,10 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
         matchesStatus = tx.status == TransactionStatus.success;
       } else if (_activeStatusFilter == 'Pending') {
         matchesStatus = tx.status == TransactionStatus.pending;
+      } else if (_activeStatusFilter == 'Scheduled' || _activeStatusFilter == 'Locked') {
+        matchesStatus = tx.status == TransactionStatus.locked;
+      } else if (_activeStatusFilter == 'Cancelled') {
+        matchesStatus = tx.status == TransactionStatus.cancelled;
       } else if (_activeStatusFilter == 'Failed') {
         matchesStatus = tx.status == TransactionStatus.failed;
       }
@@ -82,6 +89,53 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
   }
 
 
+  String _categoryLabel(BuildContext context, String cat) {
+    switch (cat) {
+      case 'Transfers':
+        return context.tr('cat_transfers');
+      case 'Bills':
+        return context.tr('cat_bills');
+      case 'Wallet':
+        return context.tr('cat_wallet');
+      case 'Budget':
+        return context.tr('cat_budget');
+      default:
+        return context.tr('all');
+    }
+  }
+
+  String _statusChipLabel(BuildContext context, String st) {
+    switch (st) {
+      case 'Success':
+        return context.tr('status_chip_success');
+      case 'Pending':
+        return context.tr('status_chip_pending');
+      case 'Scheduled':
+        return context.tr('status_chip_scheduled');
+      case 'Cancelled':
+        return context.tr('status_chip_cancelled');
+      case 'Failed':
+        return context.tr('status_chip_failed');
+      default:
+        return context.tr('status_chip_all');
+    }
+  }
+
+  String _txStatusBadge(BuildContext context, TransactionStatus status) {
+    switch (status) {
+      case TransactionStatus.success:
+        return context.tr('status_chip_success');
+      case TransactionStatus.pending:
+        return context.tr('status_chip_pending');
+      case TransactionStatus.locked:
+        return context.tr('status_chip_scheduled');
+      case TransactionStatus.cancelled:
+        return context.tr('status_chip_cancelled');
+      case TransactionStatus.failed:
+        return context.tr('status_chip_failed');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final walletProvider = Provider.of<WalletProvider>(context);
@@ -101,7 +155,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Transaction History'),
+        title: Text(context.tr('transaction_history')),
         backgroundColor: AppColors.primaryForest,
         foregroundColor: Colors.white,
         elevation: 0,
@@ -109,7 +163,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
           IconButton(
             icon: const Icon(LucideIcons.refreshCw, size: 20),
             onPressed: () => walletProvider.loadState(),
-            tooltip: 'Refresh Ledger',
+            tooltip: context.tr('refresh'),
           ),
         ],
       ),
@@ -150,9 +204,9 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      const Text(
-                                        'TOTAL INFLOW',
-                                        style: TextStyle(
+                                      Text(
+                                        context.tr('total_inflow'),
+                                        style: const TextStyle(
                                           fontSize: 9,
                                           fontWeight: FontWeight.bold,
                                           color: Colors.white70,
@@ -200,9 +254,9 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      const Text(
-                                        'TOTAL OUTFLOW',
-                                        style: TextStyle(
+                                      Text(
+                                        context.tr('total_outflow'),
+                                        style: const TextStyle(
                                           fontSize: 9,
                                           fontWeight: FontWeight.bold,
                                           color: Colors.white70,
@@ -240,7 +294,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                       },
                       style: const TextStyle(color: Colors.white),
                       decoration: InputDecoration(
-                        hintText: 'Search title, subtitle, reference...',
+                        hintText: context.tr('search_history_hint'),
                         hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.5)),
                         prefixIcon: const Icon(LucideIcons.search, color: Colors.white54, size: 18),
                         suffixIcon: _searchQuery.isNotEmpty
@@ -293,7 +347,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                                   borderRadius: BorderRadius.circular(16),
                                 ),
                                 child: Text(
-                                  filter,
+                                  _categoryLabel(context, filter),
                                   style: TextStyle(
                                     color: isActive ? AppColors.textDark : Colors.white,
                                     fontWeight: FontWeight.bold,
@@ -340,7 +394,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                                   ),
                                 ),
                                 child: Text(
-                                  st.toUpperCase(),
+                                  _statusChipLabel(context, st),
                                   style: TextStyle(
                                     color: isActive
                                         ? AppColors.primaryForest
@@ -380,7 +434,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                                 ),
                                 const SizedBox(height: 12),
                                 Text(
-                                  'No transactions matching criteria',
+                                  context.tr('no_matching_tx'),
                                   style: TextStyle(
                                     color: isDark
                                         ? Colors.white70
@@ -390,9 +444,9 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                                   ),
                                 ),
                                 const SizedBox(height: 6),
-                                const Text(
-                                  'Try adjusting your search terms or filters',
-                                  style: TextStyle(
+                                Text(
+                                  context.tr('no_matching_tx_sub'),
+                                  style: const TextStyle(
                                     color: AppColors.textGrey,
                                     fontSize: 12,
                                   ),
@@ -444,11 +498,11 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
     if (date.day == now.day &&
         date.month == now.month &&
         date.year == now.year) {
-      formattedDate = 'TODAY';
+      formattedDate = context.tr('today');
     } else if (date.day == now.day - 1 &&
         date.month == now.month &&
         date.year == now.year) {
-      formattedDate = 'YESTERDAY';
+      formattedDate = context.tr('yesterday');
     } else {
       formattedDate = DateFormat('MMMM dd, yyyy').format(date).toUpperCase();
     }
@@ -511,6 +565,10 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
       itemIcon = LucideIcons.wallet;
       iconBgColor = AppColors.successGreen.withValues(alpha: 0.1);
       iconColor = AppColors.successGreen;
+    } else if (tx.category == TransactionCategory.budget || lowerTitle.contains('budget')) {
+      itemIcon = tx.status == TransactionStatus.locked ? LucideIcons.calendarClock : LucideIcons.walletCards;
+      iconBgColor = const Color(0xFF3B82F6).withValues(alpha: 0.12);
+      iconColor = isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
     } else if (lowerTitle.contains('transfer')) {
       itemIcon = LucideIcons.send;
       iconBgColor = Colors.indigo.withValues(alpha: 0.1);
@@ -519,6 +577,10 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
 
     Color statusColor = AppColors.successGreen;
     if (tx.status == TransactionStatus.pending) statusColor = Colors.orange;
+    if (tx.status == TransactionStatus.locked) {
+      statusColor = isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
+    }
+    if (tx.status == TransactionStatus.cancelled) statusColor = AppColors.textGrey;
     if (tx.status == TransactionStatus.failed) statusColor = AppColors.errorRed;
 
     return Container(
@@ -562,7 +624,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
-                tx.status.name.toUpperCase(),
+                _txStatusBadge(context, tx.status),
                 style: TextStyle(
                   fontSize: 8,
                   fontWeight: FontWeight.bold,
@@ -610,26 +672,26 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
               onTap: () {
                 Clipboard.setData(ClipboardData(text: tx.reference));
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Ref copied to clipboard!'),
+                  SnackBar(
+                    content: Text(context.trRead('ref_copied')),
                     backgroundColor: AppColors.primaryForest,
-                    duration: Duration(seconds: 2),
+                    duration: const Duration(seconds: 2),
                   ),
                 );
               },
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'Copy Ref',
-                    style: TextStyle(
+                    context.tr('copy_ref'),
+                    style: const TextStyle(
                       fontSize: 9,
                       color: AppColors.primaryForest,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  SizedBox(width: 2),
-                  Icon(
+                  const SizedBox(width: 2),
+                  const Icon(
                     LucideIcons.copy,
                     size: 10,
                     color: AppColors.primaryForest,

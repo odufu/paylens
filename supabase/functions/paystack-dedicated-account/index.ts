@@ -4,6 +4,16 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const PAYSTACK_SECRET = Deno.env.get("PAYSTACK_SECRET_KEY") ?? "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const BVN_HASH_SALT = Deno.env.get("BVN_HASH_SALT") ?? "";
+const ALLOW_SIMULATED_DVA = Deno.env.get("ALLOW_SIMULATED_DVA") === "true";
+
+async function sha256Hex(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
 
 serve(async (req) => {
   // Handle CORS preflight request
@@ -47,17 +57,51 @@ serve(async (req) => {
 
     // Parse body for bvn and dob
     const { bvn, dob } = await req.json();
-    if (!bvn || bvn.length !== 11) {
+    if (!bvn || !/^\d{11}$/.test(String(bvn))) {
       return new Response(JSON.stringify({ error: "Valid 11-digit BVN is required" }), {
         status: 400,
         headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
       });
     }
 
+    if (!BVN_HASH_SALT) {
+      console.error("BVN_HASH_SALT secret is not configured.");
+      return new Response(JSON.stringify({ error: "KYC service temporarily unavailable" }), {
+        status: 500,
+        headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+      });
+    }
+
+    // Prevent BVN reuse / synthetic mule-ring harvesting across multiple accounts
+    const bvnHash = await sha256Hex(`${BVN_HASH_SALT}:${bvn}`);
+    const { data: existingBvnOwner } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("bvn_hash", bvnHash)
+      .neq("id", userId)
+      .maybeSingle();
+
+    if (existingBvnOwner) {
+      await supabase.from("risk_events").insert({
+        profile_id: userId,
+        rule_code: "DUPLICATE_BVN_ATTEMPT",
+        severity: "critical",
+        decision: "block",
+        details: { matched_profile_id: existingBvnOwner.id },
+      });
+      return new Response(
+        JSON.stringify({ error: "This BVN is already linked to another PayLenze account." }),
+        {
+          status: 409,
+          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+        }
+      );
+    }
+
     // 2. Fetch profile from database
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
-      .select("full_name, email")
+      .select("full_name, phone, email")
       .eq("id", userId)
       .single();
 
@@ -72,9 +116,12 @@ serve(async (req) => {
     const nameParts = (profile.full_name ?? "User").trim().split(/\s+/);
     const firstName = nameParts[0] || "Customer";
     const lastName = nameParts.slice(1).join(" ") || "User";
+    const customerPhone = (profile.phone || user.phone || "").trim();
+    const fallbackId = (customerPhone || userId).replace(/\D/g, "") || userId;
+    const customerEmail = (profile.email || user.email || "").trim() || `${fallbackId}@users.paylenze.com`;
 
     // 3. Create or Fetch customer on Paystack
-    console.log(`Creating customer on Paystack: ${profile.email}`);
+    console.log(`Creating customer on Paystack: ${customerEmail}`);
     const customerResponse = await fetch("https://api.paystack.co/customer", {
       method: "POST",
       headers: {
@@ -82,10 +129,10 @@ serve(async (req) => {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        email: profile.email,
+        email: customerEmail,
         first_name: firstName,
         last_name: lastName,
-        phone: user.phone || "",
+        phone: customerPhone,
       }),
     });
 
@@ -121,10 +168,17 @@ serve(async (req) => {
     });
 
     const idResult = await idResponse.json();
-    if (!idResponse.ok || !idResult.status) {
+    const bvnIdentificationAccepted = idResponse.ok && Boolean(idResult.status);
+    if (!bvnIdentificationAccepted) {
       console.warn(`Paystack Customer Identification verification issue: ${idResult.message}`);
-      // Some Paystack accounts might not require identification step or require manual activation.
-      // We log but continue, hoping dedicated account creation accepts it.
+      await supabase.from("kyc_verifications").insert({
+        profile_id: userId,
+        provider: "paystack",
+        verification_type: "bvn",
+        status: "failed",
+        bvn_hash: bvnHash,
+        raw_status: idResult.message ?? "verification_failed",
+      });
     }
 
     // 5. Create Dedicated Virtual Account
@@ -144,12 +198,18 @@ serve(async (req) => {
     const accountResult = await accountResponse.json();
     let accountNumber = "";
     let bankName = "";
+    let isSimulated = false;
 
     if (!accountResponse.ok || !accountResult.status) {
       const errorMsg = accountResult.message ?? "";
-      if (errorMsg.includes("not available for your business") || errorMsg.includes("Starter Business") || errorMsg.includes("Dedicated NUBAN")) {
-        console.warn(`Paystack returned business restriction: ${errorMsg}. Falling back to simulated virtual accounts...`);
-        // Generate deterministic fallback accounts for testing
+      if (
+        ALLOW_SIMULATED_DVA &&
+        (errorMsg.includes("not available for your business") ||
+          errorMsg.includes("Starter Business") ||
+          errorMsg.includes("Dedicated NUBAN"))
+      ) {
+        console.warn(`ALLOW_SIMULATED_DVA enabled; generating sandbox account for ${userId}`);
+        isSimulated = true;
         let hash = 0;
         const combined = `${userId}_WEMA`;
         for (let i = 0; i < combined.length; i++) {
@@ -184,18 +244,34 @@ serve(async (req) => {
       bankName = dedicatedAccount.bank.name;
     }
 
-    // 6. Save back to Supabase
-    console.log(`Saving account details to Supabase. Account: ${accountNumber}, Bank: ${bankName}`);
+    // 6. Save back to Supabase — never mark kyc_verified = true on failed/simulated BVN
+    const verifiedFlag = bvnIdentificationAccepted && !isSimulated;
+    console.log(`Saving account details to Supabase. Account: ${accountNumber}, Bank: ${bankName}, verified=${verifiedFlag}`);
     const { error: updateError } = await supabase
       .from("profiles")
       .update({
         paystack_account_number: accountNumber,
         paystack_bank_name: bankName,
         paystack_customer_code: customerCode,
-        kyc_verified: true,
-        bvn_verified_at: new Date().toISOString(),
+        bvn_hash: bvnHash,
+        kyc_verified: verifiedFlag,
+        kyc_tier: verifiedFlag ? 2 : 1,
+        kyc_verified_name: verifiedFlag ? profile.full_name : null,
+        bvn_verified_at: verifiedFlag ? new Date().toISOString() : null,
       })
       .eq("id", userId);
+
+    if (verifiedFlag) {
+      await supabase.from("kyc_verifications").insert({
+        profile_id: userId,
+        provider: "paystack",
+        verification_type: "bvn",
+        status: "submitted",
+        bvn_hash: bvnHash,
+        verified_name: profile.full_name,
+        raw_status: idResult.message ?? "submitted",
+      });
+    }
 
     if (updateError) {
       console.error(`Supabase update error: ${updateError.message}`);

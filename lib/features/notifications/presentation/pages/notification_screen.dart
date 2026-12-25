@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mspay/core/constants/app_colors.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
+import 'package:mspay/core/utils/app_action_router.dart';
+import 'package:mspay/features/auth/presentation/pages/kyc_verification_screen.dart';
 import 'package:mspay/features/notifications/presentation/state/notification_provider.dart';
 
 class NotificationScreen extends StatefulWidget {
@@ -72,7 +75,7 @@ class _NotificationScreenState extends State<NotificationScreen> with SingleTick
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Notifications', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(context.tr('notifications'), style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: AppColors.primaryForest,
         foregroundColor: Colors.white,
         centerTitle: true,
@@ -84,7 +87,13 @@ class _NotificationScreenState extends State<NotificationScreen> with SingleTick
               onPressed: () {
                 notifProvider.markAllAsRead();
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('All notifications marked as read')),
+                  SnackBar(
+                    content: Text(
+                      notifProvider.hasUnreadKycAlert
+                          ? 'Other notifications marked as read. KYC alert stays unread until verified.'
+                          : 'All notifications marked as read',
+                    ),
+                  ),
                 );
               },
             ),
@@ -95,11 +104,11 @@ class _NotificationScreenState extends State<NotificationScreen> with SingleTick
           labelColor: Colors.white,
           unselectedLabelColor: Colors.white.withValues(alpha: 0.6),
           isScrollable: true,
-          tabs: const [
-            Tab(text: 'All'),
-            Tab(text: 'Transactions'),
-            Tab(text: 'Alerts'),
-            Tab(text: 'Promos'),
+          tabs: [
+            Tab(text: context.tr('all')),
+            Tab(text: context.tr('transactions')),
+            Tab(text: context.tr('alerts')),
+            Tab(text: context.tr('promos')),
           ],
         ),
       ),
@@ -118,7 +127,13 @@ class _NotificationScreenState extends State<NotificationScreen> with SingleTick
                   ),
                   _buildNotificationList(
                     notifProvider,
-                    notifProvider.notifications.where((n) => n.category == 'alerts').toList(),
+                    notifProvider.notifications
+                        .where((n) =>
+                            n.category == 'alerts' ||
+                            n.category == 'support' ||
+                            n.category == 'security' ||
+                            n.category == 'system')
+                        .toList(),
                     isDark,
                   ),
                   _buildNotificationList(
@@ -145,7 +160,7 @@ class _NotificationScreenState extends State<NotificationScreen> with SingleTick
             Icon(LucideIcons.bellOff, size: 64, color: isDark ? Colors.grey.shade700 : Colors.grey.shade400),
             const SizedBox(height: 16),
             Text(
-              'No Notifications',
+              context.tr('no_notifications'),
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
@@ -154,7 +169,7 @@ class _NotificationScreenState extends State<NotificationScreen> with SingleTick
             ),
             const SizedBox(height: 8),
             Text(
-              'We will notify you here when transactions occur.',
+              context.tr('no_notifications_sub'),
               style: TextStyle(
                 fontSize: 12,
                 color: isDark ? Colors.grey.shade600 : Colors.grey.shade500,
@@ -174,13 +189,35 @@ class _NotificationScreenState extends State<NotificationScreen> with SingleTick
         separatorBuilder: (_, __) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
           final notif = list[index];
+          final isPinnedKyc = notif.id == NotificationProvider.kycAlertId;
           final color = _getCategoryColor(notif.category);
           final icon = _getIcon(notif.category);
+          final hasAction = isPinnedKyc ||
+              AppActionRouter.hasAction(actionType: notif.actionType);
+          final actionOpt = AppActionRouter.optionFor(
+            isPinnedKyc ? 'kyc' : notif.actionType,
+          );
+          final ctaLabel = (notif.actionLabel != null && notif.actionLabel!.trim().isNotEmpty)
+              ? notif.actionLabel!.trim()
+              : actionOpt.defaultCta;
 
           return GestureDetector(
             onTap: () {
+              if (isPinnedKyc) {
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const KycVerificationScreen()),
+                );
+                return;
+              }
               if (!notif.isRead) {
                 notifProvider.markAsRead(notif.id);
+              }
+              if (hasAction) {
+                AppActionRouter.navigate(
+                  context,
+                  actionType: notif.actionType,
+                  actionPayload: notif.actionPayload,
+                );
               }
             },
             child: Container(
@@ -226,20 +263,37 @@ class _NotificationScreenState extends State<NotificationScreen> with SingleTick
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              notif.category.toUpperCase(),
-                              style: TextStyle(
-                                fontSize: 9,
-                                fontWeight: FontWeight.bold,
-                                color: color,
-                                letterSpacing: 0.5,
-                              ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  isPinnedKyc ? context.tr('action_required') : notif.category.toUpperCase(),
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold,
+                                    color: color,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                                if (isPinnedKyc) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: color,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                             Text(
-                              _getTimeAgo(notif.createdAt),
+                              isPinnedKyc ? context.tr('pending_kyc') : _getTimeAgo(notif.createdAt),
                               style: TextStyle(
                                 fontSize: 10,
-                                color: Colors.grey.shade500,
+                                color: isPinnedKyc ? color : Colors.grey.shade500,
+                                fontWeight: isPinnedKyc ? FontWeight.w600 : FontWeight.normal,
                               ),
                             ),
                           ],
@@ -262,6 +316,55 @@ class _NotificationScreenState extends State<NotificationScreen> with SingleTick
                             height: 1.4,
                           ),
                         ),
+                        if (hasAction && ctaLabel.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () {
+                                if (!isPinnedKyc && !notif.isRead) {
+                                  notifProvider.markAsRead(notif.id);
+                                }
+                                if (isPinnedKyc) {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(builder: (_) => const KycVerificationScreen()),
+                                  );
+                                } else {
+                                  AppActionRouter.navigate(
+                                    context,
+                                    actionType: notif.actionType,
+                                    actionPayload: notif.actionPayload,
+                                  );
+                                }
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryForest,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(actionOpt.icon, size: 12.5, color: AppColors.accentLime),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      ctaLabel,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    const Icon(LucideIcons.arrowRight, size: 12, color: Colors.white),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

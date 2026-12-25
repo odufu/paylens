@@ -2,18 +2,48 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mspay/core/constants/app_colors.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/features/auth/presentation/state/auth_provider.dart';
+import 'package:mspay/features/profile/presentation/pages/account_settings_screen.dart';
 
 class TransactionSecurityGate {
   /// Prompts the user for authorization before performing a transaction.
-  /// First attempts biometrics (Face ID/Fingerprint) if enabled.
-  /// Falls back to a secure 4-digit PIN dialog sheet if biometrics fails or is disabled.
+  /// Fail-closed: requires a configured Transaction PIN (never bypasses silently).
+  /// First attempts biometrics (Face ID/Fingerprint) if enabled, then verifies
+  /// the 4-digit PIN server-side with brute-force lockout protection.
   static Future<bool> authorize(BuildContext context, {String reason = 'Authorize Transaction'}) async {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
-    // 1. If no transaction PIN is set up yet, bypass gate
+    // 1. Fail-closed: require a Transaction PIN before allowing money movement
     if (!authProvider.hasTransactionPin) {
-      return true;
+      final openSettings = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(ctx.trRead('pin_required_title')),
+          content: Text(ctx.trRead('pin_required_body')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(ctx.trRead('cancel')),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryForest,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(ctx.trRead('set_pin')),
+            ),
+          ],
+        ),
+      );
+      if (openSettings == true && context.mounted) {
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const AccountSettingsScreen()),
+        );
+      }
+      return false;
     }
 
     // 2. Try Biometrics if enabled
@@ -24,7 +54,9 @@ class TransactionSecurityGate {
       }
     }
 
-    // 3. Fallback to PIN Sheet
+    if (!context.mounted) return false;
+
+    // 3. Fallback to PIN Sheet + server-side verification
     final pin = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -33,11 +65,19 @@ class TransactionSecurityGate {
     );
 
     if (pin != null) {
-      final isValid = authProvider.verifyTransactionPin(pin);
+      final verification = await authProvider.verifyTransactionPin(pin);
+      final isValid = verification['valid'] == true;
       if (!isValid && context.mounted) {
+        final remaining = verification['attempts_remaining'];
+        final msg = verification['error']?.toString() ??
+            context.trRead('pin_incorrect');
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Incorrect Transaction PIN! Authorization failed.'),
+          SnackBar(
+            content: Text(
+              remaining != null
+                  ? '$msg (${context.trRead('attempts_remaining', {'count': '$remaining'})})'
+                  : msg,
+            ),
             backgroundColor: AppColors.errorRed,
             behavior: SnackBarBehavior.floating,
           ),
@@ -114,7 +154,7 @@ class _TransactionPinSheetState extends State<TransactionPinSheet> {
           const Icon(LucideIcons.lock, color: AppColors.primaryForest, size: 28),
           const SizedBox(height: 12),
           Text(
-            'Enter Transaction PIN',
+            context.tr('enter_tx_pin'),
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.bold,
@@ -122,9 +162,9 @@ class _TransactionPinSheetState extends State<TransactionPinSheet> {
             ),
           ),
           const SizedBox(height: 8),
-          const Text(
-            'Provide your 4-digit security PIN to authorize this vending transaction.',
-            style: TextStyle(color: AppColors.textGrey, fontSize: 12),
+          Text(
+            context.tr('enter_tx_pin_sub'),
+            style: const TextStyle(color: AppColors.textGrey, fontSize: 12),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 32),

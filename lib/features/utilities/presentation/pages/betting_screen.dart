@@ -3,7 +3,9 @@ import 'package:provider/provider.dart';
 import 'package:mspay/core/presentation/widgets/transaction_security_gate.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mspay/core/constants/app_colors.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/core/utils/currency_formatter.dart';
+import 'package:mspay/core/utils/tx_status_helper.dart';
 import 'package:mspay/core/presentation/widgets/branded_spinner.dart';
 import 'package:mspay/features/wallet/presentation/state/wallet_provider.dart';
 import 'package:mspay/features/wallet/data/models/transaction_model.dart';
@@ -158,7 +160,7 @@ class _BettingScreenState extends State<BettingScreen> {
     setState(() {
       _isPaying = true;
     });
-    BrandedLoadingOverlay.show(context, message: 'Processing funding...');
+    BrandedLoadingOverlay.show(context, message: 'Processing funding...', progress: 0.22);
 
     final providerCode = _providerCodes[_selectedProvider]!;
     final purchaseResult = await VtPassService.purchaseProduct(
@@ -170,52 +172,17 @@ class _BettingScreenState extends State<BettingScreen> {
     );
 
     if (mounted) {
-      bool isActuallySuccess = purchaseResult.success;
-      bool isActuallyPending = purchaseResult.isPending;
-      String? actualTransactionId = purchaseResult.transactionId;
-      String? actualError = purchaseResult.error;
-
-      if (purchaseResult.isPending && purchaseResult.transactionId != null && purchaseResult.transactionId!.isNotEmpty) {
-        int attempts = 0;
-        const maxAttempts = 5;
-        bool resolved = false;
-
-        while (attempts < maxAttempts && !resolved) {
-          if (!mounted) break;
-          attempts++;
-          BrandedLoadingOverlay.show(
-            context,
-            message: 'Verifying transaction status (attempt $attempts of $maxAttempts)...',
-          );
-          await Future.delayed(const Duration(seconds: 3));
-          
-          try {
-            final res = await walletProvider.requeryTransaction(purchaseResult.transactionId!);
-            if (res != null) {
-              final status = res['status']?.toString().toLowerCase();
-              final remark = res['remark']?.toString();
-              if (status == 'success') {
-                resolved = true;
-                isActuallySuccess = true;
-                isActuallyPending = false;
-              } else if (status == 'failed') {
-                resolved = true;
-                isActuallySuccess = false;
-                isActuallyPending = false;
-                actualError = remark ?? 'Transaction failed.';
-              }
-            }
-          } catch (e) {
-            debugPrint('Error during status requery: $e');
-          }
-        }
-      }
+      final bool isActuallySuccess = purchaseResult.success;
+      final bool isActuallyPending = purchaseResult.isPending;
+      final String? actualTransactionId = purchaseResult.transactionId;
+      final String? actualError = purchaseResult.error;
 
       final String serviceTitle = '$_selectedProvider Wallet Funding';
       final String serviceDetail = 'ID: ${_customerIdController.text} • ${CurrencyFormatter.format(amount)} (Fee: ₦$fee)';
       final String recipientText = '${_customerIdController.text.trim()} ($_selectedProvider)';
 
       if (isActuallySuccess) {
+        BrandedLoadingOverlay.update(context, message: 'Finalizing receipt...', progress: 0.88);
         final bool success = await walletProvider.payBill(
           amount: totalDebit,
           serviceName: widget.budget != null ? widget.budget!.title : serviceTitle,
@@ -226,21 +193,17 @@ class _BettingScreenState extends State<BettingScreen> {
           vendorReference: actualTransactionId,
           cashbackApplied: cashbackApplied,
           isBudgetExecution: widget.budget != null,
+          budgetId: widget.budget?.id,
         );
 
-        if (success) {
-          if (widget.budget != null) {
-            await walletProvider.deductFromBudget(widget.budget!.id, totalDebit);
-          }
-        }
-
         if (mounted) {
-          BrandedLoadingOverlay.hide(context);
           setState(() {
             _isPaying = false;
           });
 
           if (success) {
+            await BrandedLoadingOverlay.showSuccess(context, message: 'Funding successful!');
+            if (!mounted) return;
             _customerIdController.clear();
             _amountController.clear();
             await showModalBottomSheet(
@@ -253,40 +216,80 @@ class _BettingScreenState extends State<BettingScreen> {
                 amount: amount,
                 transactionId: actualTransactionId ?? 'CK-UNKNOWN',
                 providerName: _selectedProvider,
+                popParentOnDone: false,
               ),
             );
             if (mounted) {
               Navigator.of(context).pop(); // Go back to home
             }
+          } else {
+            BrandedLoadingOverlay.hide(context);
           }
         }
       } else if (isActuallyPending) {
-        final ticketId = await walletProvider.logPendingTransaction(
+        // Log pending debit FIRST so non-admin requery finds the owned transaction
+        await walletProvider.logPendingTransaction(
           amount: totalDebit,
           serviceName: serviceTitle,
           billDetails: serviceDetail,
           category: TransactionCategory.bills,
           errorReason: actualError ?? 'Transaction is pending network operator confirmation.',
           vendorReference: actualTransactionId,
+          cashbackApplied: cashbackApplied,
+          isBudgetExecution: widget.budget != null,
+          budgetId: widget.budget?.id,
         );
 
-        if (mounted) {
-          BrandedLoadingOverlay.hide(context);
-          setState(() {
-            _isPaying = false;
-          });
+        final confirm = await quickConfirmPending(
+          context,
+          vendorReference: actualTransactionId,
+          requeryFn: (ref) => walletProvider.requeryTransaction(ref, syncAfter: false),
+        );
 
-          await PendingDialog.show(
+        if (!mounted) return;
+        setState(() {
+          _isPaying = false;
+        });
+
+        if (confirm.isFailed) {
+          BrandedLoadingOverlay.hide(context);
+          await FailureDialog.show(
             context,
-            title: 'Transaction Pending',
-            message: 'Your betting wallet funding is being processed by the operator. Please do not retry. You can check status in transaction history.',
-            ticketId: ticketId ?? '#TKT-UNKNOWN',
+            title: 'Funding Failed',
+            message: confirm.remark ?? actualError ?? 'Transaction failed on provider.',
+            ticketId: actualTransactionId ?? '#PENDING',
           );
+          if (mounted) Navigator.of(context).pop();
+        } else {
+          if (confirm.isSuccess) {
+            await BrandedLoadingOverlay.showSuccess(context, message: 'Funding successful!');
+          } else {
+            BrandedLoadingOverlay.hide(context);
+          }
+          if (!mounted) return;
           _customerIdController.clear();
           _amountController.clear();
-          if (mounted) {
-            Navigator.of(context).pop(); // Go back to home
-          }
+          await showModalBottomSheet(
+            context: context,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
+            builder: (_) => ReceiptModal(
+              serviceTitle: 'Betting Funding',
+              recipient: recipientText,
+              amount: amount,
+              transactionId: actualTransactionId ?? 'PROCESSING',
+              providerName: _selectedProvider,
+              isProcessing: !confirm.isSuccess,
+              statusSubtitle: confirm.isSuccess
+                  ? (confirm.remark ?? 'Confirmed delivered by operator.')
+                  : 'Order accepted and awaiting final operator confirmation. Tap "Check Status Now" below or view it in History.',
+              onCheckStatus: (!confirm.isSuccess && actualTransactionId != null && actualTransactionId.isNotEmpty)
+                  ? () => walletProvider.requeryTransaction(actualTransactionId)
+                  : null,
+              popParentOnDone: false,
+            ),
+          );
+          if (mounted) Navigator.of(context).pop();
         }
       } else {
         final errorMsg = actualError ?? 'Transaction failed. Please try again.';
@@ -325,7 +328,7 @@ class _BettingScreenState extends State<BettingScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Betting Wallet Funding'),
+        title: Text(context.tr('betting_topup')),
         backgroundColor: Colors.transparent,
         elevation: 0,
       ),
@@ -359,9 +362,9 @@ class _BettingScreenState extends State<BettingScreen> {
                   ),
                 ),
               ],
-              const Text(
-                'Select Provider',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+              Text(
+                context.tr('select_provider'),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 10),
               Container(
@@ -410,9 +413,9 @@ class _BettingScreenState extends State<BettingScreen> {
                 ),
               ),
               const SizedBox(height: 24),
-              const Text(
-                'Customer ID',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+              Text(
+                context.tr('betting_user_id'),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 10),
               TextFormField(

@@ -2,6 +2,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:mspay/core/di/injection_container.dart';
+import 'package:mspay/core/services/package_catalog_service.dart';
+import 'package:mspay/core/services/pricing_service.dart';
+import 'package:mspay/core/services/provider_router_service.dart';
 
 
 class MeterValidationResult {
@@ -310,13 +313,15 @@ class VtPassService {
         body['variation_code'] = finalVariation;
       }
 
-      final response = await sl<SupabaseClient>().functions.invoke(
-        'vtpass',
-        body: {
-          'endpoint': 'pay',
-          'body': body,
-        },
-      );
+      final response = await sl<SupabaseClient>().functions
+          .invoke(
+            'vtpass',
+            body: {
+              'endpoint': 'pay',
+              'body': body,
+            },
+          )
+          .timeout(const Duration(seconds: 22));
 
       if (response.status == 200) {
         final Map<String, dynamic> data = response.data as Map<String, dynamic>;
@@ -463,15 +468,56 @@ class VtPassService {
     }
   }
 
-  /// Fetches live service variations from VTPass
-  static Future<List<Map<String, dynamic>>?> fetchVariations(String provider, String serviceType) async {
+  /// Fetches service variations from the fast shared package cache first
+  /// ([PackageCatalogService]), falling back to the live edge function when needed.
+  /// Pass [applyPricing] = false in Admin Console when inspecting raw provider base prices.
+  static Future<List<Map<String, dynamic>>?> fetchVariations(
+    String provider,
+    String serviceType, {
+    bool applyPricing = true,
+    bool forceRemote = false,
+  }) async {
+    final normalizedBiller = provider.trim().toLowerCase();
+    final activeGateway = ProviderRouterService.activeVendingGateway.toLowerCase();
+    final targetGateway = activeGateway == 'disabled' ? 'clubkonnect' : activeGateway;
+
+    if (!forceRemote && PackageCatalogService.packages.isNotEmpty) {
+      final cached = PackageCatalogService.packages.where((pkg) =>
+          pkg.isAvailable &&
+          pkg.providerCode == targetGateway &&
+          pkg.serviceType.toLowerCase() == serviceType.trim().toLowerCase() &&
+          pkg.serviceId.toLowerCase() == normalizedBiller).toList();
+      if (cached.isNotEmpty) {
+        return cached.map<Map<String, dynamic>>((pkg) {
+          final resolved = applyPricing
+              ? PricingService.resolve(
+                  basePrice: pkg.baseAmount,
+                  serviceType: serviceType,
+                  serviceId: normalizedBiller,
+                  packageCode: pkg.packageCode,
+                  providerCode: pkg.providerCode,
+                )
+              : null;
+          return {
+            'variation_code': pkg.packageCode,
+            'name': pkg.packageName,
+            'base_amount': pkg.baseAmount,
+            'variation_amount': resolved?.finalPrice ?? pkg.baseAmount,
+            'markup_amount': resolved?.markupAmount ?? 0.0,
+            'cashback_amount': resolved?.cashbackAmount ?? 0.0,
+            'data_type': pkg.dataType,
+          };
+        }).toList();
+      }
+    }
+
     try {
       final serviceID = _mapProviderToServiceId(provider, serviceType);
       
       final response = await sl<SupabaseClient>().functions.invoke(
         'vtpass',
         body: {
-          'endpoint': 'service-variations?serviceID=$serviceID',
+          'endpoint': 'service-variations?serviceID=$serviceID&provider=$targetGateway',
           'method': 'GET',
         },
       );
@@ -482,10 +528,26 @@ class VtPassService {
         if (code == '000') {
           final content = data['content'] ?? {};
           final List<dynamic> variations = content['variations'] ?? content['varations'] ?? [];
-          return variations.map<Map<String, dynamic>>((v) => {
-            'variation_code': v['variation_code'].toString(),
-            'name': v['name'].toString(),
-            'variation_amount': double.tryParse(v['variation_amount'].toString()) ?? 0.0,
+          return variations.map<Map<String, dynamic>>((v) {
+            final variationCode = v['variation_code'].toString();
+            final baseAmount = double.tryParse(v['variation_amount'].toString()) ?? 0.0;
+            final resolved = applyPricing
+                ? PricingService.resolve(
+                    basePrice: baseAmount,
+                    serviceType: serviceType,
+                    serviceId: provider.toLowerCase(),
+                    packageCode: variationCode,
+                  )
+                : null;
+            return {
+              'variation_code': variationCode,
+              'name': v['name'].toString(),
+              'base_amount': baseAmount,
+              'variation_amount': resolved?.finalPrice ?? baseAmount,
+              'markup_amount': resolved?.markupAmount ?? 0.0,
+              'cashback_amount': resolved?.cashbackAmount ?? 0.0,
+              'data_type': (v['data_type'] ?? '').toString(),
+            };
           }).toList();
         }
       }
@@ -495,14 +557,16 @@ class VtPassService {
     return null;
   }
 
-  /// Fetches the current VTPass Vending Wallet Balance (Admin only)
-  static Future<double?> fetchBalance() async {
+  /// Fetches a vending provider's wallet balance + environment (Admin only).
+  /// Pass [provider] as `'clubkonnect'` or `'vtpass'`; omit for the active primary gateway.
+  static Future<Map<String, dynamic>?> fetchProviderBalance({String? provider}) async {
     try {
       final response = await sl<SupabaseClient>().functions.invoke(
         'vtpass',
         body: {
           'endpoint': 'balance',
           'method': 'GET',
+          if (provider != null && provider.isNotEmpty) 'provider': provider,
         },
       );
 
@@ -510,12 +574,26 @@ class VtPassService {
         final Map<String, dynamic> data = response.data as Map<String, dynamic>;
         if (data['code'] == '000') {
           final content = data['content'] ?? {};
-          return (content['balance'] as num?)?.toDouble();
+          final bal = (content['balance'] as num?)?.toDouble();
+          if (bal != null) {
+            return {
+              'provider': (content['provider'] ?? provider ?? 'unknown').toString().toLowerCase(),
+              'environment': (content['environment'] ?? 'unknown').toString().toLowerCase(),
+              'balance': bal,
+              'currency': (content['currency'] ?? 'NGN').toString(),
+            };
+          }
         }
       }
     } catch (e) {
-      debugPrint('Failed to fetch VTPass balance: $e');
+      debugPrint('Failed to fetch provider balance (${provider ?? "active"}): $e');
     }
     return null;
+  }
+
+  /// Fetches the active Vending Wallet Balance (Admin only)
+  static Future<double?> fetchBalance({String? provider}) async {
+    final res = await fetchProviderBalance(provider: provider);
+    return res?['balance'] as double?;
   }
 }

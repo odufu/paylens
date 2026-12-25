@@ -2,6 +2,8 @@ import 'dart:math';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
+import 'package:mspay/core/constants/ticket_meta.dart';
+import 'package:mspay/core/localization/app_strings.dart';
 import 'package:mspay/core/services/supabase_service.dart';
 import 'package:mspay/features/chatbot/data/models/chat_message_model.dart';
 import 'package:mspay/features/chatbot/domain/repositories/chat_repository.dart';
@@ -13,16 +15,36 @@ class ChatProvider extends ChangeNotifier {
   bool _isTyping = false;
 
   bool _isAgentMode = false;
+  bool _isAiMode = false;
+  String _languageCode = 'en';
   String? _activeTicketId;
+  Map<String, dynamic>? _activeTicket;
   StreamSubscription? _streamSub;
+  StreamSubscription? _activeTicketSub;
   StreamSubscription? _ticketUnreadSub;
   bool _hasUnreadMessages = false;
 
   List<ChatMessageModel> get messages => _messages;
   bool get isTyping => _isTyping;
   bool get isAgentMode => _isAgentMode;
+  bool get isAiMode => _isAiMode;
+  String get languageCode => _languageCode;
   String? get activeTicketId => _activeTicketId;
+  Map<String, dynamic>? get activeTicket => _activeTicket;
   bool get hasUnreadMessages => _hasUnreadMessages;
+
+  String _langName(String code) {
+    switch (code) {
+      case 'ha':
+        return 'Hausa';
+      case 'ig':
+        return 'Igbo';
+      case 'yo':
+        return 'Yorùbá';
+      default:
+        return 'English';
+    }
+  }
 
   ChatProvider(this._chatRepository) {
     // Reset conversation when user changes
@@ -36,14 +58,84 @@ class ChatProvider extends ChangeNotifier {
   String _getUserName() {
     final user = SupabaseService.client.auth.currentUser;
     if (user != null) {
-      return user.userMetadata?['full_name'] ?? user.email?.split('@').first ?? 'Darlington';
+      final fullName = user.userMetadata?['full_name']?.toString();
+      if (fullName != null && fullName.isNotEmpty) return fullName;
+      if (user.phone != null && user.phone!.isNotEmpty) return user.phone!;
+      if (user.email != null && user.email!.isNotEmpty) return user.email!.split('@').first;
     }
-    return 'Darlington';
+    return 'Customer';
   }
 
-  /// Sends a message from the user directly to the live admin support chat
-  Future<void> sendMessage(String text) async {
-    await sendLiveMessage(text);
+  /// Sends a message either to the AI Assistant (in user's preferred language)
+  /// or directly to the live admin support desk.
+  Future<void> sendMessage(String text, {String? languageCode}) async {
+    if (languageCode != null && languageCode.isNotEmpty) {
+      _languageCode = languageCode;
+    }
+    if (_isAiMode || !_isAgentMode) {
+      await askAiAssistant(text, languageCode: _languageCode);
+    } else {
+      await sendLiveMessage(text);
+    }
+  }
+
+  void switchToAiMode({String languageCode = 'en'}) {
+    _languageCode = languageCode;
+    _isAiMode = true;
+    notifyListeners();
+  }
+
+  void switchToLiveMode() {
+    _isAiMode = false;
+    notifyListeners();
+  }
+
+  Future<void> askAiAssistant(String text, {required String languageCode}) async {
+    _languageCode = languageCode;
+    final userMsg = ChatMessageModel(
+      id: _uuid.v4(),
+      text: text,
+      isUser: true,
+      timestamp: DateTime.now(),
+    );
+    _messages.add(userMsg);
+    _isTyping = true;
+    notifyListeners();
+
+    try {
+      final reply = await _chatRepository.getReply(
+        text,
+        _messages,
+        language: languageCode,
+      );
+      _messages.add(
+        ChatMessageModel(
+          id: _uuid.v4(),
+          text: reply,
+          isUser: false,
+          timestamp: DateTime.now(),
+          quickReplies: [
+            AppStrings.get('chat_quick_live', code: languageCode),
+          ],
+        ),
+      );
+    } catch (e) {
+      debugPrint('AI assistant error: $e');
+      _messages.add(
+        ChatMessageModel(
+          id: _uuid.v4(),
+          text: AppStrings.get('chat_ai_error', code: languageCode),
+          isUser: false,
+          timestamp: DateTime.now(),
+          quickReplies: [
+            AppStrings.get('chat_quick_live', code: languageCode),
+          ],
+        ),
+      );
+    } finally {
+      _isTyping = false;
+      notifyListeners();
+    }
   }
 
   void startUnreadListener() {
@@ -61,7 +153,9 @@ class ChatProvider extends ChangeNotifier {
         .eq('profile_id', uid)
         .listen((data) {
           if (data.isNotEmpty) {
-            final hasUnread = data.any((row) => (row['user_unread'] as bool? ?? false) && row['status'] == 'escalated');
+            final hasUnread = data.any((row) =>
+                (row['user_unread'] as bool? ?? false) &&
+                TicketMeta.isOpen(row['status']?.toString()));
             if (_hasUnreadMessages != hasUnread) {
               _hasUnreadMessages = hasUnread;
               notifyListeners();
@@ -70,46 +164,90 @@ class ChatProvider extends ChangeNotifier {
         });
   }
 
-  Future<void> connectToLiveAgent({String? transactionId, String? customTitle}) async {
+  Future<void> connectToLiveAgent({
+    String? transactionId,
+    String? ticketIdOverride,
+    String? customTitle,
+    String? issueCategory,
+    String languageCode = 'en',
+  }) async {
+    _languageCode = languageCode;
     final uid = SupabaseService.client.auth.currentUser?.id;
     if (uid == null) return;
 
     _isTyping = true;
+    _isAiMode = false;
     notifyListeners();
 
     try {
       final titleToUse = customTitle ?? (transactionId != null ? 'Transaction Dispute' : 'Live Support Chat');
+      final resolvedCategory = issueCategory ??
+          (transactionId != null
+              ? TicketMeta.inferCategoryFromText(titleToUse)
+              : 'general');
 
-      // 1. Check for existing escalated Live Chat ticket
-      final query = SupabaseService.client
-          .from('support_tickets')
-          .select()
-          .eq('profile_id', uid)
-          .eq('status', 'escalated');
-      
-      final existing = transactionId != null 
-          ? await query.eq('transaction_id', transactionId).order('created_at', ascending: false).limit(1).maybeSingle()
-          : await query.eq('title', 'Live Support Chat').order('created_at', ascending: false).limit(1).maybeSingle();
+      Map<String, dynamic>? existing;
+      if (ticketIdOverride != null && ticketIdOverride.isNotEmpty) {
+        existing = await SupabaseService.client
+            .from('support_tickets')
+            .select()
+            .eq('id', ticketIdOverride)
+            .eq('profile_id', uid)
+            .maybeSingle();
+      } else {
+        // 1. Check for existing open ticket
+        final openStatuses = ['escalated', 'in_progress', 'waiting_customer', 'awaiting_admin'];
+        final query = SupabaseService.client
+            .from('support_tickets')
+            .select()
+            .eq('profile_id', uid)
+            .inFilter('status', openStatuses);
+
+        existing = transactionId != null
+            ? await query.eq('transaction_id', transactionId).order('created_at', ascending: false).limit(1).maybeSingle()
+            : await query.eq('title', 'Live Support Chat').order('created_at', ascending: false).limit(1).maybeSingle();
+      }
 
       String ticketId;
       if (existing != null && existing['id'] != null) {
-        ticketId = existing['id'];
+        ticketId = existing['id'].toString();
+        _activeTicket = Map<String, dynamic>.from(existing);
       } else {
         ticketId = _generateTicketId();
-        await SupabaseService.client.from('support_tickets').insert({
+        final langTag = '[Language: ${_langName(languageCode)}]';
+        final newRow = {
           'id': ticketId,
           'profile_id': uid,
           'transaction_id': transactionId,
           'title': titleToUse,
-          'description': transactionId != null ? 'Reported transaction issue.' : 'Real-time conversation with customer',
+          'description': transactionId != null
+              ? 'Reported transaction issue. $langTag'
+              : 'Real-time conversation with customer. $langTag',
+          'issue_category': resolvedCategory,
           'status': 'escalated',
+          'priority': 'normal',
           'admin_unread': true,
           'user_unread': false,
-        });
+        };
+        await SupabaseService.client.from('support_tickets').insert(newRow);
+        _activeTicket = newRow;
       }
 
       _activeTicketId = ticketId;
       _isAgentMode = true;
+
+      // Stream active ticket metadata (status, category, resolution note) live
+      _activeTicketSub?.cancel();
+      _activeTicketSub = SupabaseService.client
+          .from('support_tickets')
+          .stream(primaryKey: ['id'])
+          .eq('id', ticketId)
+          .listen((rows) {
+            if (rows.isNotEmpty) {
+              _activeTicket = Map<String, dynamic>.from(rows.first);
+              notifyListeners();
+            }
+          });
 
       // 2. Fetch existing messages
       final msgRes = await SupabaseService.client
@@ -124,9 +262,18 @@ class ChatProvider extends ChangeNotifier {
       _messages.add(
         ChatMessageModel(
           id: _uuid.v4(),
-          text: 'Hello $userName! Welcome to Pay Lenses Live Support. Please type your message below and an admin will respond to you shortly.',
+          text: AppStrings.get(
+            'chat_live_welcome',
+            code: _languageCode,
+            params: {'name': userName},
+          ),
           isUser: false,
           timestamp: DateTime.now(),
+          quickReplies: [
+            AppStrings.get('chat_quick_fund', code: _languageCode),
+            AppStrings.get('chat_quick_pending', code: _languageCode),
+            AppStrings.get('chat_quick_ai', code: _languageCode),
+          ],
         ),
       );
 
@@ -240,10 +387,13 @@ class ChatProvider extends ChangeNotifier {
   void disconnectLiveAgent() {
     _streamSub?.cancel();
     _streamSub = null;
+    _activeTicketSub?.cancel();
+    _activeTicketSub = null;
     _ticketUnreadSub?.cancel();
     _ticketUnreadSub = null;
     _isAgentMode = false;
     _activeTicketId = null;
+    _activeTicket = null;
     clearChat();
   }
 
@@ -260,6 +410,7 @@ class ChatProvider extends ChangeNotifier {
   @override
   void dispose() {
     _streamSub?.cancel();
+    _activeTicketSub?.cancel();
     _ticketUnreadSub?.cancel();
     super.dispose();
   }

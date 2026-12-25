@@ -4,10 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mspay/core/constants/app_colors.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/core/utils/currency_formatter.dart';
+import 'package:mspay/core/utils/paystack_fee_utils.dart';
 import 'package:mspay/features/auth/presentation/state/auth_provider.dart';
 import 'package:mspay/features/wallet/presentation/state/wallet_provider.dart';
 import 'package:mspay/features/wallet/presentation/pages/paystack_webview_page.dart';
+import 'package:mspay/features/wallet/presentation/widgets/paystack_transfer_modal.dart';
 import 'package:mspay/core/presentation/widgets/branded_spinner.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -21,14 +24,25 @@ class FundWalletScreen extends StatefulWidget {
 class _FundWalletScreenState extends State<FundWalletScreen> {
   final TextEditingController _depositController = TextEditingController();
   bool _isInitializingPayment = false;
+  double _enteredAmount = 0.0;
 
   @override
   void initState() {
     super.initState();
+    _depositController.addListener(_onAmountChanged);
+  }
+
+  void _onAmountChanged() {
+    final cleaned = _depositController.text.replaceAll(',', '').trim();
+    final parsed = double.tryParse(cleaned) ?? 0.0;
+    if (parsed != _enteredAmount) {
+      setState(() => _enteredAmount = parsed);
+    }
   }
 
   @override
   void dispose() {
+    _depositController.removeListener(_onAmountChanged);
     _depositController.dispose();
     super.dispose();
   }
@@ -44,12 +58,96 @@ class _FundWalletScreenState extends State<FundWalletScreen> {
   }
 
   Future<void> _fundWithPaystack(WalletProvider walletProvider) async {
-    final amtText = _depositController.text.trim();
+    final amtText = _depositController.text.replaceAll(',', '').trim();
     final double? amount = double.tryParse(amtText);
 
-    if (amount == null || amount <= 0) {
+    if (amount == null || amount < PaystackFeeUtils.minDepositNaira) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter a valid amount greater than 0.')),
+        SnackBar(content: Text(context.trRead('min_fund_error'))),
+      );
+      return;
+    }
+
+    setState(() => _isInitializingPayment = true);
+
+    try {
+      BrandedLoadingOverlay.show(context, message: context.trRead('fund_generating_account'));
+      final data = await walletProvider.initiateBankTransfer(amount);
+      if (!mounted) return;
+      BrandedLoadingOverlay.hide(context);
+
+      final auth = Provider.of<AuthProvider>(context, listen: false);
+      final rawName = auth.userFullName.trim();
+      final firstName = rawName.isNotEmpty ? rawName.split(RegExp(r'\s+')).first : 'there';
+
+      final session = PaystackTransferSession.fromJson(data);
+      final outcome = await showPaystackTransferModal(
+        context,
+        session: session,
+        customerFirstName: firstName,
+        onFundedRefresh: () => walletProvider.loadState(),
+      );
+
+      if (!mounted) return;
+      if (outcome == 'success') {
+        _depositController.clear();
+      } else if (outcome == 'regenerate') {
+        setState(() => _isInitializingPayment = false);
+        await _fundWithPaystack(walletProvider);
+        return;
+      } else if (outcome == 'fallback_checkout') {
+        setState(() => _isInitializingPayment = false);
+        await _fundWithPaystackCheckout(walletProvider);
+        return;
+      }
+    } catch (e) {
+      if (!mounted) return;
+      BrandedLoadingOverlay.hide(context);
+      final msg = e.toString().replaceAll('Exception: ', '');
+      if (msg.startsWith('FALLBACK_CHECKOUT:')) {
+        final cleanMsg = msg.replaceFirst('FALLBACK_CHECKOUT:', '').trim();
+        final useCheckout = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(context.trRead('fund_fallback_title')),
+            content: Text(context.trRead('fund_fallback_body', {'reason': cleanMsg})),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(context.trRead('cancel'))),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryForest, foregroundColor: Colors.white),
+                child: Text(context.trRead('fund_continue_checkout')),
+              ),
+            ],
+          ),
+        );
+        if (useCheckout == true && mounted) {
+          setState(() => _isInitializingPayment = false);
+          await _fundWithPaystackCheckout(walletProvider);
+          return;
+        }
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to generate transfer account: $msg'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isInitializingPayment = false);
+      }
+    }
+  }
+
+  Future<void> _fundWithPaystackCheckout(WalletProvider walletProvider) async {
+    final amtText = _depositController.text.replaceAll(',', '').trim();
+    final double? amount = double.tryParse(amtText);
+
+    if (amount == null || amount < PaystackFeeUtils.minDepositNaira) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.trRead('min_fund_error'))),
       );
       return;
     }
@@ -59,7 +157,7 @@ class _FundWalletScreenState extends State<FundWalletScreen> {
     });
 
     try {
-      BrandedLoadingOverlay.show(context, message: 'Initializing payment...');
+      BrandedLoadingOverlay.show(context, message: context.trRead('initializing_payment'));
       final authUrl = await walletProvider.initializePayment(
         amount,
         callbackUrl: kIsWeb ? Uri.base.origin : null,
@@ -83,7 +181,6 @@ class _FundWalletScreenState extends State<FundWalletScreen> {
             throw Exception('Could not launch payment URL.');
           }
         } else {
-          // Open the payment inside our custom, controlled WebView frame
           final bool? success = await Navigator.push<bool>(
             context,
             MaterialPageRoute(
@@ -94,9 +191,7 @@ class _FundWalletScreenState extends State<FundWalletScreen> {
         }
       }
 
-      // Automatically refresh the wallet balance from the database after the webview closes
       await walletProvider.loadState();
-
       _depositController.clear();
     } catch (e) {
       if (mounted) {
@@ -127,7 +222,7 @@ class _FundWalletScreenState extends State<FundWalletScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Fund Wallet'),
+        title: Text(context.tr('fund_wallet')),
         backgroundColor: AppColors.primaryForest,
         foregroundColor: Colors.white,
         elevation: 0,
@@ -154,7 +249,7 @@ class _FundWalletScreenState extends State<FundWalletScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'Fund your digital wallet instantly using cards, bank transfer, or USSD codes.',
+                      context.tr('fund_info'),
                       style: textTheme.bodyMedium?.copyWith(
                         color: AppColors.primaryForest,
                         fontWeight: FontWeight.w600,
@@ -168,7 +263,7 @@ class _FundWalletScreenState extends State<FundWalletScreen> {
 
             // DIGITAL WALLET DETAILS CARD
             Text(
-              'Your Digital Wallet Details',
+              context.tr('digital_wallet_details'),
               style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, fontSize: 16),
             ),
             const SizedBox(height: 12),
@@ -184,7 +279,7 @@ class _FundWalletScreenState extends State<FundWalletScreen> {
 
             // PAYSTACK GATEWAY DEPOSIT CARD
             Text(
-              'Fund Wallet Instantly (Cards, Bank Transfer, USSD)',
+              context.tr('fund_instant_header'),
               style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, fontSize: 16),
             ),
             const SizedBox(height: 12),
@@ -207,12 +302,14 @@ class _FundWalletScreenState extends State<FundWalletScreen> {
                   TextField(
                     controller: _depositController,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
-                      labelText: 'Amount to Fund (₦)',
+                    decoration: InputDecoration(
+                      labelText: context.tr('amount_to_fund'),
                       hintText: 'Enter amount (e.g., 2000)',
-                      prefixIcon: Icon(LucideIcons.banknote),
+                      prefixIcon: const Icon(LucideIcons.banknote),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  _buildFeeBreakdownCard(isDark),
                   const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
@@ -232,17 +329,26 @@ class _FundWalletScreenState extends State<FundWalletScreen> {
                               height: 24,
                               child: BrandedSpinner(radius: 12),
                             )
-                          : const Row(
+                          : Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(LucideIcons.creditCard, size: 20),
-                                SizedBox(width: 8),
+                                const Icon(LucideIcons.landmark, size: 20),
+                                const SizedBox(width: 8),
                                 Text(
-                                  'Fund Wallet',
-                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                  context.tr('fund_wallet'),
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                                 ),
                               ],
                             ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  TextButton.icon(
+                    onPressed: _isInitializingPayment ? null : () => _fundWithPaystackCheckout(walletProvider),
+                    icon: const Icon(LucideIcons.creditCard, size: 15),
+                    label: Text(
+                      context.tr('fund_use_card_ussd'),
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
                     ),
                   ),
                 ],
@@ -258,6 +364,82 @@ class _FundWalletScreenState extends State<FundWalletScreen> {
   }
 
 
+
+  Widget _buildFeeBreakdownCard(bool isDark) {
+    final hasAmount = _enteredAmount >= PaystackFeeUtils.minDepositNaira;
+    final fee = hasAmount ? PaystackFeeUtils.estimateFee(_enteredAmount) : 0.0;
+    final netCredit = hasAmount ? PaystackFeeUtils.estimateNetCredit(_enteredAmount) : 0.0;
+    final borderColor = isDark ? const Color(0xFF2B313C) : const Color(0xFFDCE5DF);
+    final bgColor = isDark ? const Color(0xFF14181F) : const Color(0xFFF6FAF7);
+    final labelColor = isDark ? const Color(0xFF949DAA) : AppColors.textGrey;
+    final valueColor = isDark ? const Color(0xFFE6EAF0) : AppColors.textDark;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(context.tr('amount_funded'), style: TextStyle(fontSize: 12.5, color: labelColor)),
+              Text(
+                hasAmount ? CurrencyFormatter.format(_enteredAmount) : '₦0.00',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: valueColor),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(context.tr('paystack_charge'), style: TextStyle(fontSize: 12.5, color: labelColor)),
+              Text(
+                hasAmount ? '−${CurrencyFormatter.format(fee)}' : '−₦0.00',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.errorRed,
+                ),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Divider(height: 1, color: borderColor),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                context.tr('wallet_receive'),
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: valueColor),
+              ),
+              Text(
+                hasAmount ? CurrencyFormatter.format(netCredit) : '₦0.00',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? const Color(0xFF4ADE80) : AppColors.successGreen,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            context.tr('paystack_fee_note'),
+            style: TextStyle(fontSize: 10.5, height: 1.35, color: labelColor),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildDigitalWalletCard({
     required String walletId,
@@ -296,7 +478,7 @@ class _FundWalletScreenState extends State<FundWalletScreen> {
                   Icon(LucideIcons.wallet, color: AppColors.accentLime, size: 24),
                   SizedBox(width: 8),
                   Text(
-                    'PAY LENSES',
+                    'PAYLENZE',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 16,
@@ -335,9 +517,9 @@ class _FundWalletScreenState extends State<FundWalletScreen> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'AVAILABLE BALANCE',
-                style: TextStyle(
+              Text(
+                context.tr('available_balance'),
+                style: const TextStyle(
                   color: AppColors.textLightGrey,
                   fontWeight: FontWeight.bold,
                   fontSize: 10,

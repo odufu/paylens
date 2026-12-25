@@ -172,7 +172,7 @@ class _AirtimeToCashScreenState extends State<AirtimeToCashScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                '${CurrencyFormatter.format(_payoutAmount)} has been credited to your Pay Lenses wallet instantly (75% conversion rate).',
+                '${CurrencyFormatter.format(_payoutAmount)} has been credited to your PayLenze wallet instantly (75% conversion rate).',
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
@@ -408,7 +408,7 @@ class _AirtimeToCashScreenState extends State<AirtimeToCashScreen> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                'You will receive ${CurrencyFormatter.format(_payoutAmount)} cash credited to your Pay Lenses wallet balance.',
+                                'You will receive ${CurrencyFormatter.format(_payoutAmount)} cash credited to your PayLenze wallet balance.',
                                 style: const TextStyle(fontSize: 11, color: AppColors.primaryForest),
                               ),
                             ],

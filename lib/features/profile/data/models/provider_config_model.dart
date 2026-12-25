@@ -31,8 +31,8 @@ class ProviderConfigModel {
     required this.baseUrl,
     required this.webhookSecret,
     required this.serviceVerticals,
-    this.adminProfitMarginPct = 1.5,
-    this.cashbackLensePointsPct = 0.5,
+    this.adminProfitMarginPct = 0.0,
+    this.cashbackLensePointsPct = 1.0,
     this.referralBonusPct = 0.2,
     this.updatedAt,
   });
@@ -81,8 +81,8 @@ class ProviderConfigModel {
       baseUrl: json['base_url'] ?? '',
       webhookSecret: json['webhook_secret'] ?? '',
       serviceVerticals: verticals,
-      adminProfitMarginPct: (json['admin_profit_margin_pct'] as num?)?.toDouble() ?? 1.5,
-      cashbackLensePointsPct: (json['cashback_lensepoints_pct'] as num?)?.toDouble() ?? 0.5,
+      adminProfitMarginPct: (json['admin_profit_margin_pct'] as num?)?.toDouble() ?? 0.0,
+      cashbackLensePointsPct: (json['cashback_lensepoints_pct'] as num?)?.toDouble() ?? 1.0,
       referralBonusPct: (json['referral_bonus_pct'] as num?)?.toDouble() ?? 0.2,
       updatedAt: json['updated_at'] != null ? DateTime.tryParse(json['updated_at'].toString()) : null,
     );

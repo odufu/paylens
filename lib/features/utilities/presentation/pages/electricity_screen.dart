@@ -3,7 +3,9 @@ import 'package:provider/provider.dart';
 import 'package:mspay/core/presentation/widgets/transaction_security_gate.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mspay/core/constants/app_colors.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/core/utils/currency_formatter.dart';
+import 'package:mspay/core/utils/tx_status_helper.dart';
 import 'package:mspay/core/presentation/widgets/branded_spinner.dart';
 import 'package:mspay/features/wallet/presentation/state/wallet_provider.dart';
 import 'package:mspay/features/wallet/data/models/transaction_model.dart';
@@ -135,12 +137,18 @@ class _ElectricityScreenState extends State<ElectricityScreen> {
   Future<void> _submitPayment(WalletProvider walletProvider) async {
     if (!_formKey.currentState!.validate() || !_isVerified) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please verify the meter number before payment.')),
+        SnackBar(content: Text(context.trRead('verify_meter_first'))),
       );
       return;
     }
 
     final double baseAmount = double.parse(_amountController.text.trim());
+    if (baseAmount < 1000) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.trRead('electricity_min_error'))),
+      );
+      return;
+    }
     final double amount = walletProvider.getElectricityPrice(baseAmount);
     final fee = walletProvider.electricityFee;
     final double totalDebit = amount + fee;
@@ -150,14 +158,14 @@ class _ElectricityScreenState extends State<ElectricityScreen> {
     if (widget.budget != null) {
       if (walletDeduction > widget.budget!.amount) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Insufficient budget pool balance.')),
+          SnackBar(content: Text(context.trRead('insufficient_budget_bal'))),
         );
         return;
       }
     } else {
       if (walletDeduction > walletProvider.balance) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Insufficient wallet balance.')),
+          SnackBar(content: Text(context.trRead('insufficient_wallet_bal'))),
         );
         return;
       }
@@ -183,7 +191,7 @@ class _ElectricityScreenState extends State<ElectricityScreen> {
     setState(() {
       _isPaying = true;
     });
-    BrandedLoadingOverlay.show(context, message: 'Processing payment...');
+    BrandedLoadingOverlay.show(context, message: 'Processing payment...', progress: 0.22);
 
     final purchaseResult = await VtPassService.purchaseProduct(
       serviceType: 'Electricity',
@@ -193,48 +201,13 @@ class _ElectricityScreenState extends State<ElectricityScreen> {
     );
 
     if (mounted) {
-      bool isActuallySuccess = purchaseResult.success;
-      bool isActuallyPending = purchaseResult.isPending;
-      String? actualTransactionId = purchaseResult.transactionId;
-      String? actualError = purchaseResult.error;
-
-      if (purchaseResult.isPending && purchaseResult.transactionId != null && purchaseResult.transactionId!.isNotEmpty) {
-        int attempts = 0;
-        const maxAttempts = 5;
-        bool resolved = false;
-
-        while (attempts < maxAttempts && !resolved) {
-          if (!mounted) break;
-          attempts++;
-          BrandedLoadingOverlay.show(
-            context,
-            message: 'Verifying transaction status (attempt $attempts of $maxAttempts)...',
-          );
-          await Future.delayed(const Duration(seconds: 3));
-          
-          try {
-            final res = await walletProvider.requeryTransaction(purchaseResult.transactionId!);
-            if (res != null) {
-              final status = res['status']?.toString().toLowerCase();
-              final remark = res['remark']?.toString();
-              if (status == 'success') {
-                resolved = true;
-                isActuallySuccess = true;
-                isActuallyPending = false;
-              } else if (status == 'failed') {
-                resolved = true;
-                isActuallySuccess = false;
-                isActuallyPending = false;
-                actualError = remark ?? 'Transaction failed.';
-              }
-            }
-          } catch (e) {
-            debugPrint('Error during status requery: $e');
-          }
-        }
-      }
+      final bool isActuallySuccess = purchaseResult.success;
+      final bool isActuallyPending = purchaseResult.isPending;
+      final String? actualTransactionId = purchaseResult.transactionId;
+      final String? actualError = purchaseResult.error;
 
       if (isActuallySuccess) {
+        BrandedLoadingOverlay.update(context, message: 'Finalizing receipt...', progress: 0.88);
         final bool success = await walletProvider.payBill(
           amount: totalDebit,
           serviceName: widget.budget != null ? widget.budget!.title : 'Electricity Bill ($_selectedDisco)',
@@ -250,12 +223,11 @@ class _ElectricityScreenState extends State<ElectricityScreen> {
           providerName: _discoCode,
           cashbackApplied: cashbackApplied,
           isBudgetExecution: widget.budget != null,
+          budgetId: widget.budget?.id,
         );
 
         if (success) {
-          if (widget.budget != null) {
-            await walletProvider.deductFromBudget(widget.budget!.id, totalDebit);
-          } else {
+          if (widget.budget == null) {
             final earnedPoints = (amount * walletProvider.pointsRate).toInt();
             if (earnedPoints > 0) {
               await walletProvider.addLoyaltyPoints(earnedPoints);
@@ -264,12 +236,13 @@ class _ElectricityScreenState extends State<ElectricityScreen> {
         }
 
         if (mounted) {
-          BrandedLoadingOverlay.hide(context);
           setState(() {
             _isPaying = false;
           });
 
           if (success) {
+            await BrandedLoadingOverlay.showSuccess(context, message: 'Payment successful!');
+            if (!mounted) return;
             await showModalBottomSheet(
               context: context,
               isScrollControlled: true,
@@ -281,38 +254,81 @@ class _ElectricityScreenState extends State<ElectricityScreen> {
                 transactionId: actualTransactionId ?? 'CK-UNKNOWN',
                 token: purchaseResult.token,
                 providerName: 'ClubKonnect',
+                popParentOnDone: false,
               ),
             );
             if (mounted) {
               Navigator.of(context).pop(); // Go back to home
             }
+          } else {
+            BrandedLoadingOverlay.hide(context);
           }
         }
       } else if (isActuallyPending) {
-        final ticketId = await walletProvider.logPendingTransaction(
+        await walletProvider.logPendingTransaction(
           amount: totalDebit,
           serviceName: 'Electricity Bill ($_selectedDisco)',
           billDetails: 'Meter: ${_meterController.text} • Customer: $_verifiedCustomerName',
           category: TransactionCategory.bills,
           errorReason: actualError ?? 'Transaction is pending network operator confirmation.',
           vendorReference: actualTransactionId,
+          baseAmount: baseAmount,
+          serviceType: 'electricity',
+          providerName: _discoCode,
+          cashbackApplied: cashbackApplied,
+          isBudgetExecution: widget.budget != null,
+          budgetId: widget.budget?.id,
         );
 
-        if (mounted) {
-          BrandedLoadingOverlay.hide(context);
-          setState(() {
-            _isPaying = false;
-          });
+        final confirm = await quickConfirmPending(
+          context,
+          vendorReference: actualTransactionId,
+          requeryFn: (ref) => walletProvider.requeryTransaction(ref, syncAfter: false),
+        );
 
-          await PendingDialog.show(
+        if (!mounted) return;
+        setState(() {
+          _isPaying = false;
+        });
+
+        if (confirm.isFailed) {
+          BrandedLoadingOverlay.hide(context);
+          await FailureDialog.show(
             context,
-            title: 'Transaction Pending',
-            message: 'Your payment is being processed by the operator. Please do not retry to avoid duplicate debit. You can check status in transaction history.',
-            ticketId: ticketId ?? '#TKT-UNKNOWN',
+            title: 'Payment Failed',
+            message: confirm.remark ?? actualError ?? 'Transaction failed on provider.',
+            ticketId: actualTransactionId ?? '#PENDING',
           );
-          if (mounted) {
-            Navigator.of(context).pop(); // Go back to home
+          if (mounted) Navigator.of(context).pop();
+        } else {
+          if (confirm.isSuccess) {
+            await BrandedLoadingOverlay.showSuccess(context, message: 'Payment successful!');
+          } else {
+            BrandedLoadingOverlay.hide(context);
           }
+          if (!mounted) return;
+          await showModalBottomSheet(
+            context: context,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
+            builder: (_) => ReceiptModal(
+              serviceTitle: 'Electricity Bill ($_selectedDisco)',
+              recipient: '$_verifiedCustomerName (${_meterController.text})',
+              amount: totalDebit,
+              transactionId: actualTransactionId ?? 'PROCESSING',
+              token: confirm.token ?? purchaseResult.token,
+              providerName: _selectedDisco,
+              isProcessing: !confirm.isSuccess,
+              statusSubtitle: confirm.isSuccess
+                  ? (confirm.remark ?? 'Confirmed delivered by operator.')
+                  : 'Order accepted and awaiting final operator confirmation. Tap "Check Status Now" below or view it in History.',
+              onCheckStatus: (!confirm.isSuccess && actualTransactionId != null && actualTransactionId.isNotEmpty)
+                  ? () => walletProvider.requeryTransaction(actualTransactionId)
+                  : null,
+              popParentOnDone: false,
+            ),
+          );
+          if (mounted) Navigator.of(context).pop();
         }
       } else {
         final errorMsg = actualError ?? 'Transaction failed. Please try again.';
@@ -353,7 +369,7 @@ class _ElectricityScreenState extends State<ElectricityScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Electricity Bills'),
+        title: Text(context.tr('electricity_bill')),
         backgroundColor: AppColors.primaryForest,
         foregroundColor: Colors.white,
         elevation: 0,
@@ -434,9 +450,9 @@ class _ElectricityScreenState extends State<ElectricityScreen> {
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
                 ),
-                decoration: const InputDecoration(
-                  labelText: 'Select Disco Provider',
-                  prefixIcon: Icon(LucideIcons.zap),
+                decoration: InputDecoration(
+                  labelText: context.tr('select_provider'),
+                  prefixIcon: const Icon(LucideIcons.zap),
                 ),
                 items: _discos.keys.map((name) {
                   return DropdownMenuItem<String>(
@@ -465,7 +481,7 @@ class _ElectricityScreenState extends State<ElectricityScreen> {
                 keyboardType: TextInputType.number,
                 maxLength: 11,
                 decoration: InputDecoration(
-                  labelText: 'Meter Number',
+                  labelText: context.tr('meter_number'),
                   hintText: 'Enter 11-digit meter number',
                   prefixIcon: const Icon(LucideIcons.hash),
                   counterText: '',
@@ -565,8 +581,8 @@ class _ElectricityScreenState extends State<ElectricityScreen> {
                 keyboardType: TextInputType.number,
                 enabled: _isVerified,
                 decoration: InputDecoration(
-                  labelText: 'Amount (₦)',
-                  hintText: _isVerified ? 'Enter billing amount' : 'Verify meter first',
+                  labelText: context.tr('amount_ngn'),
+                  hintText: _isVerified ? context.tr('enter_amount') : context.tr('verify_account'),
                   prefixIcon: const Icon(LucideIcons.dollarSign),
                   fillColor: _isVerified 
                       ? Theme.of(context).cardColor 
@@ -576,14 +592,14 @@ class _ElectricityScreenState extends State<ElectricityScreen> {
                 ),
                 validator: (val) {
                   if (val == null || double.tryParse(val) == null) {
-                    return 'Please enter a valid amount';
+                    return context.trRead('enter_valid_amount');
                   }
                   final parsedVal = double.parse(val);
-                  if (parsedVal < 50) {
-                    return 'Minimum amount is ₦50';
+                  if (parsedVal < 1000) {
+                    return context.trRead('electricity_min_error');
                   }
                   if (parsedVal > 200000) {
-                    return 'Maximum amount is ₦200,000';
+                    return context.trRead('electricity_max_error');
                   }
                   return null;
                 },
@@ -620,7 +636,7 @@ class _ElectricityScreenState extends State<ElectricityScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text('Vending Amount', style: TextStyle(color: AppColors.textGrey, fontSize: 13)),
+                                Text(context.tr('vending_amount'), style: const TextStyle(color: AppColors.textGrey, fontSize: 13)),
                                 Text(CurrencyFormatter.format(amount), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                               ],
                             ),
@@ -628,7 +644,7 @@ class _ElectricityScreenState extends State<ElectricityScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text('Convenience Fee', style: TextStyle(color: AppColors.textGrey, fontSize: 13)),
+                                Text(context.tr('convenience_fee'), style: const TextStyle(color: AppColors.textGrey, fontSize: 13)),
                                 Text(CurrencyFormatter.format(fee), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.primaryForest)),
                               ],
                             ),
@@ -636,7 +652,7 @@ class _ElectricityScreenState extends State<ElectricityScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text('Total Debit', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                Text(context.tr('total_debit'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                                 Text(CurrencyFormatter.format(total), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.primaryForest)),
                               ],
                             ),
@@ -645,8 +661,8 @@ class _ElectricityScreenState extends State<ElectricityScreen> {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  const Text('Rewards Earned', style: TextStyle(color: AppColors.successGreen, fontSize: 12, fontWeight: FontWeight.bold)),
-                                  Text('+$earnedPoints LensPoints', style: const TextStyle(color: AppColors.successGreen, fontWeight: FontWeight.bold, fontSize: 12)),
+                                  Text(context.tr('rewards_earned'), style: const TextStyle(color: AppColors.successGreen, fontSize: 12, fontWeight: FontWeight.bold)),
+                                  Text(context.tr('cashback_plus', {'amt': '$earnedPoints'}), style: const TextStyle(color: AppColors.successGreen, fontWeight: FontWeight.bold, fontSize: 12)),
                                 ],
                               ),
                             ],

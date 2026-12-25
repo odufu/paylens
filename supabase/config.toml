@@ -232,9 +232,9 @@ otp_expiry = 3600
 # content_path = "./templates/password_changed_notification.html"
 
 [auth.sms]
-# Allow/disallow new user signups via SMS to your project.
-enable_signup = false
-# If enabled, users need to confirm their phone number before signing in.
+# Allow/disallow new user signups via SMS / phone + password.
+enable_signup = true
+# Set to false if using phone + password without SMS OTP verification.
 enable_confirmations = false
 # Template for sending OTP to users
 template = "Your code is {{ .Code }}"
@@ -383,11 +383,43 @@ s3_secret_key = "env(S3_SECRET_KEY)"
 
 [functions.paystack-webhook]
 enabled = true
-verify_jwt = true
+# Paystack does not send a Supabase JWT; authenticity is verified via HMAC-SHA512 x-paystack-signature
+verify_jwt = false
 import_map = "./functions/paystack-webhook/deno.json"
-# Uncomment to specify a custom file path to the entrypoint.
-# Supported file extensions are: .ts, .js, .mjs, .jsx, .tsx
 entrypoint = "./functions/paystack-webhook/index.ts"
-# Specifies static files to be bundled with the function. Supports glob patterns.
-# For example, if you want to serve static HTML pages in your function:
-# static_files = [ "./functions/paystack-webhook/*.html" ]
+
+[functions.vtpass]
+enabled = true
+# GET callbacks from ClubKonnect do not carry a Supabase JWT (verified via callback token + order re-query)
+verify_jwt = false
+entrypoint = "./functions/vtpass/index.ts"
+
+[functions.payment-success]
+enabled = true
+# Public Paystack browser redirect landing page (does not credit wallets; Paystack webhook handles settlement)
+verify_jwt = false
+entrypoint = "./functions/payment-success/index.ts"
+
+[functions.sms-otp]
+enabled = true
+# Handles both authenticated phone verification (JWT validated internally) and logged-out rate-limited password reset
+verify_jwt = false
+entrypoint = "./functions/sms-otp/index.ts"
+
+[functions.send-sms-hook]
+enabled = true
+# Supabase Auth Send SMS Hook (authenticity verified via Standard Webhooks SEND_SMS_HOOK_SECRET)
+verify_jwt = false
+entrypoint = "./functions/send-sms-hook/index.ts"
+
+[functions.delete-account]
+enabled = true
+# Authenticated self-service account deletion (password re-verified server-side)
+verify_jwt = true
+entrypoint = "./functions/delete-account/index.ts"
+
+[functions.run-scheduled-subscriptions]
+enabled = true
+# Called by pg_cron via Vault x-cron-secret (also accepts service_role key or admin JWT)
+verify_jwt = false
+entrypoint = "./functions/run-scheduled-subscriptions/index.ts"

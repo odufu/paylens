@@ -2,12 +2,15 @@ enum TransactionCategory {
   transfers,
   bills,
   wallet,
+  budget,
 }
 
 enum TransactionStatus {
   success,
   pending,
   failed,
+  locked,
+  cancelled,
 }
 
 class TransactionModel {
@@ -57,8 +60,14 @@ class TransactionModel {
       subtitle: json['subtitle'],
       amount: (json['amount'] as num).toDouble(),
       date: DateTime.parse(json['date']),
-      category: TransactionCategory.values.firstWhere((e) => e.name == json['category']),
-      status: TransactionStatus.values.firstWhere((e) => e.name == json['status']),
+      category: TransactionCategory.values.firstWhere(
+        (e) => e.name == json['category'],
+        orElse: () => TransactionCategory.wallet,
+      ),
+      status: TransactionStatus.values.firstWhere(
+        (e) => e.name == json['status'],
+        orElse: () => TransactionStatus.pending,
+      ),
       reference: json['reference'],
       provider: json['provider'],
       vendorReference: json['vendor_reference'] ?? json['vendorReference'],

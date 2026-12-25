@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mspay/core/constants/app_colors.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/core/utils/currency_formatter.dart';
+import 'package:mspay/core/utils/tx_status_helper.dart';
 import 'package:mspay/core/presentation/widgets/branded_spinner.dart';
 import 'package:mspay/features/wallet/presentation/state/wallet_provider.dart';
 import 'package:mspay/features/wallet/data/models/transaction_model.dart';
@@ -76,7 +78,7 @@ class _WaecScreenState extends State<WaecScreen> {
     setState(() {
       _isPaying = true;
     });
-    BrandedLoadingOverlay.show(context, message: 'Processing e-PIN purchase...');
+    BrandedLoadingOverlay.show(context, message: 'Processing e-PIN purchase...', progress: 0.22);
 
     final purchaseResult = await VtPassService.purchaseProduct(
       serviceType: 'WAEC',
@@ -89,52 +91,17 @@ class _WaecScreenState extends State<WaecScreen> {
     );
 
     if (mounted) {
-      bool isActuallySuccess = purchaseResult.success;
-      bool isActuallyPending = purchaseResult.isPending;
-      String? actualTransactionId = purchaseResult.transactionId;
-      String? actualError = purchaseResult.error;
-
-      if (purchaseResult.isPending && purchaseResult.transactionId != null && purchaseResult.transactionId!.isNotEmpty) {
-        int attempts = 0;
-        const maxAttempts = 5;
-        bool resolved = false;
-
-        while (attempts < maxAttempts && !resolved) {
-          if (!mounted) break;
-          attempts++;
-          BrandedLoadingOverlay.show(
-            context,
-            message: 'Verifying transaction status (attempt $attempts of $maxAttempts)...',
-          );
-          await Future.delayed(const Duration(seconds: 3));
-          
-          try {
-            final res = await walletProvider.requeryTransaction(purchaseResult.transactionId!);
-            if (res != null) {
-              final status = res['status']?.toString().toLowerCase();
-              final remark = res['remark']?.toString();
-              if (status == 'success') {
-                resolved = true;
-                isActuallySuccess = true;
-                isActuallyPending = false;
-              } else if (status == 'failed') {
-                resolved = true;
-                isActuallySuccess = false;
-                isActuallyPending = false;
-                actualError = remark ?? 'Transaction failed.';
-              }
-            }
-          } catch (e) {
-            debugPrint('Error during status requery: $e');
-          }
-        }
-      }
+      final bool isActuallySuccess = purchaseResult.success;
+      final bool isActuallyPending = purchaseResult.isPending;
+      final String? actualTransactionId = purchaseResult.transactionId;
+      final String? actualError = purchaseResult.error;
 
       final String serviceTitle = packageInfo['name'];
       final String serviceDetail = 'Phone: ${_phoneController.text} • (Incl. Fee: ₦$fee)';
       final String recipientPhone = _phoneController.text.trim();
 
       if (isActuallySuccess) {
+        BrandedLoadingOverlay.update(context, message: 'Finalizing receipt...', progress: 0.88);
         final pinDetails = purchaseResult.carddetails ?? purchaseResult.token ?? 'Serial No & PIN sent via SMS';
         final bool success = await walletProvider.payBill(
           amount: totalDebit,
@@ -148,21 +115,17 @@ class _WaecScreenState extends State<WaecScreen> {
           vendorReference: actualTransactionId,
           cashbackApplied: cashbackApplied,
           isBudgetExecution: widget.budget != null,
+          budgetId: widget.budget?.id,
         );
 
-        if (success) {
-          if (widget.budget != null) {
-            await walletProvider.deductFromBudget(widget.budget!.id, totalDebit);
-          }
-        }
-
         if (mounted) {
-          BrandedLoadingOverlay.hide(context);
           setState(() {
             _isPaying = false;
           });
 
           if (success) {
+            await BrandedLoadingOverlay.showSuccess(context, message: 'WAEC e-PIN issued!');
+            if (!mounted) return;
             _phoneController.clear();
             await showModalBottomSheet(
               context: context,
@@ -175,39 +138,79 @@ class _WaecScreenState extends State<WaecScreen> {
                 transactionId: actualTransactionId ?? 'CK-UNKNOWN',
                 providerName: 'WAEC',
                 token: pinDetails,
+                popParentOnDone: false,
               ),
             );
             if (mounted) {
               Navigator.of(context).pop(); // Go back to home
             }
+          } else {
+            BrandedLoadingOverlay.hide(context);
           }
         }
       } else if (isActuallyPending) {
-        final ticketId = await walletProvider.logPendingTransaction(
+        await walletProvider.logPendingTransaction(
           amount: totalDebit,
           serviceName: serviceTitle,
           billDetails: serviceDetail,
           category: TransactionCategory.bills,
           errorReason: actualError ?? 'Transaction is pending network operator confirmation.',
           vendorReference: actualTransactionId,
+          cashbackApplied: cashbackApplied,
+          isBudgetExecution: widget.budget != null,
+          budgetId: widget.budget?.id,
         );
 
-        if (mounted) {
-          BrandedLoadingOverlay.hide(context);
-          setState(() {
-            _isPaying = false;
-          });
+        final confirm = await quickConfirmPending(
+          context,
+          vendorReference: actualTransactionId,
+          requeryFn: (ref) => walletProvider.requeryTransaction(ref, syncAfter: false),
+        );
 
-          await PendingDialog.show(
+        if (!mounted) return;
+        setState(() {
+          _isPaying = false;
+        });
+
+        if (confirm.isFailed) {
+          BrandedLoadingOverlay.hide(context);
+          await FailureDialog.show(
             context,
-            title: 'Transaction Pending',
-            message: 'Your WAEC e-PIN purchase is being processed by the operator. Please do not retry. You can check status in transaction history.',
-            ticketId: ticketId ?? '#TKT-UNKNOWN',
+            title: 'Purchase Failed',
+            message: confirm.remark ?? actualError ?? 'Transaction failed on provider.',
+            ticketId: actualTransactionId ?? '#PENDING',
           );
-          _phoneController.clear();
-          if (mounted) {
-            Navigator.of(context).pop(); // Go back to home
+          if (mounted) Navigator.of(context).pop();
+        } else {
+          if (confirm.isSuccess) {
+            await BrandedLoadingOverlay.showSuccess(context, message: 'WAEC e-PIN issued!');
+          } else {
+            BrandedLoadingOverlay.hide(context);
           }
+          if (!mounted) return;
+          _phoneController.clear();
+          await showModalBottomSheet(
+            context: context,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
+            builder: (_) => ReceiptModal(
+              serviceTitle: serviceTitle,
+              recipient: recipientPhone,
+              amount: amount,
+              transactionId: actualTransactionId ?? 'PROCESSING',
+              providerName: 'WAEC',
+              token: confirm.carddetails ?? confirm.token,
+              isProcessing: !confirm.isSuccess,
+              statusSubtitle: confirm.isSuccess
+                  ? (confirm.remark ?? 'Confirmed delivered by operator.')
+                  : 'Order accepted and awaiting final operator confirmation. Tap "Check Status Now" below or view it in History.',
+              onCheckStatus: (!confirm.isSuccess && actualTransactionId != null && actualTransactionId.isNotEmpty)
+                  ? () => walletProvider.requeryTransaction(actualTransactionId)
+                  : null,
+              popParentOnDone: false,
+            ),
+          );
+          if (mounted) Navigator.of(context).pop();
         }
       } else {
         final errorMsg = actualError ?? 'Transaction failed. Please try again.';
@@ -246,7 +249,7 @@ class _WaecScreenState extends State<WaecScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Purchase WAEC e-PIN'),
+        title: Text(context.tr('waec_title')),
         backgroundColor: Colors.transparent,
         elevation: 0,
       ),
@@ -280,9 +283,9 @@ class _WaecScreenState extends State<WaecScreen> {
                   ),
                 ),
               ],
-              const Text(
-                'Select e-PIN Package',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+              Text(
+                context.tr('select_package'),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 10),
               Container(
@@ -326,9 +329,9 @@ class _WaecScreenState extends State<WaecScreen> {
                 ),
               ),
               const SizedBox(height: 24),
-              const Text(
-                'Recipient Phone Number',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+              Text(
+                context.tr('phone_number'),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 10),
               TextFormField(

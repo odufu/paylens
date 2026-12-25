@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Delete Account — PayLenze</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root { --bg:#f4f7f5; --card:#fff; --ink:#111b16; --muted:#4b5d53; --brand:#0b3d28; --danger:#b91c1c; --border:#dce4dc; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:"Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); line-height:1.65; }
+    header { background:var(--brand); color:#fff; padding:18px 24px; }
+    .head-in { max-width:780px; margin:0 auto; display:flex; align-items:center; justify-content:space-between; gap:16px; }
+    .brand { font-weight:800; font-size:1.15rem; color:#fff; text-decoration:none; }
+    .back { color:#d9f5c8; font-size:0.88rem; font-weight:600; text-decoration:none; }
+    main { max-width:780px; margin:36px auto; background:var(--card); border:1px solid var(--border); border-radius:18px; padding:40px; box-shadow:0 8px 28px rgba(17,27,22,0.05); }
+    h1 { font-size:1.9rem; font-weight:800; margin-bottom:6px; }
+    .meta { font-size:0.86rem; color:var(--muted); margin-bottom:22px; }
+    h2 { font-size:1.1rem; font-weight:700; color:var(--brand); margin:24px 0 8px; }
+    p, li { font-size:0.95rem; color:var(--muted); margin-bottom:10px; }
+    ol, ul { padding-left:20px; margin-bottom:12px; }
+    .note { background:#fef2f2; border:1px solid #fecaca; color:#991b1b; padding:14px 16px; border-radius:12px; font-size:0.9rem; margin:16px 0; }
+    form { margin-top:20px; padding:22px; border:1px solid var(--border); border-radius:14px; background:#f9fbf9; }
+    label { display:block; font-size:0.84rem; font-weight:700; margin-bottom:6px; }
+    input, textarea { width:100%; padding:11px 13px; border:1px solid var(--border); border-radius:10px; font:inherit; font-size:0.94rem; margin-bottom:14px; background:#fff; }
+    button { width:100%; padding:12px; border:none; border-radius:10px; background:var(--danger); color:#fff; font:inherit; font-weight:700; cursor:pointer; }
+    button:hover { opacity:0.92; }
+    .status { margin-top:12px; font-size:0.88rem; font-weight:600; color:var(--brand); }
+    a { color:var(--brand); }
+    footer { text-align:center; padding:24px 16px 40px; font-size:0.82rem; color:var(--muted); }
+    @media (max-width:640px) { main { margin:18px 12px; padding:24px 20px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="head-in">
+      <a href="/" class="brand">PayLenze</a>
+      <a href="/privacy-policy.html" class="back">Privacy Policy &rarr;</a>
+    </div>
+  </header>
+  <main>
+    <h1>Account &amp; Data Deletion</h1>
+    <p class="meta">PayLenze &middot; Developed by Emerald Codelines</p>
+
+    <p>You can permanently delete your PayLenze account and personal data either directly in the app or by submitting a request below — no reinstall required.</p>
+
+    <h2>Option 1: Delete Instantly Inside the App</h2>
+    <ol>
+      <li>Open <strong>PayLenze</strong> (Android or <a href="https://paylenze.com">paylenze.com</a>) and log in.</li>
+      <li>Go to <strong>Profile &rarr; Account Settings &rarr; Delete Account</strong>.</li>
+      <li>Confirm your password and tap <strong>Permanently Delete</strong>.</li>
+    </ol>
+
+    <div class="note">
+      <strong>Before deleting:</strong> Please spend or clear any remaining wallet balance and unlock any active budgets.
+      Account deletion is permanent and cannot be undone.
+    </div>
+
+    <h2>Option 2: Request Deletion Online (Without the App)</h2>
+    <p>If you no longer have access to the app, submit the form below or email <a href="mailto:hello@emeraldcodelines.codes">hello@emeraldcodelines.codes</a> from your contact address with your registered phone number. Requests are verified and processed within <strong>7 business days</strong>.</p>
+
+    <form id="deleteForm">
+      <label for="phone">Registered Mobile Phone Number</label>
+      <input id="phone" type="tel" placeholder="08012345678 or +2348012345678" required />
+      <label for="email">Your Contact Email (for confirmation)</label>
+      <input id="email" type="email" placeholder="you@example.com" required />
+      <label for="note">Additional Details (Optional)</label>
+      <textarea id="note" rows="3" placeholder="Any extra details to help verify your request..."></textarea>
+      <button type="submit">Submit Account Deletion Request</button>
+      <p class="status" id="status"></p>
+    </form>
+
+    <h2>What Data Is Deleted vs. Retained</h2>
+    <ul>
+      <li><strong>Deleted / Anonymized:</strong> Login credentials, full name, phone number, email address, profile picture, hashed BVN/KYC records, Transaction PIN, saved beneficiary/receiver lists, notifications, and device fingerprints.</li>
+      <li><strong>Retained (Legal &amp; Compliance Only):</strong> Where an account has completed financial transactions, anonymized transaction and settlement ledger records may be retained strictly as required for accounting, tax, anti-fraud, and dispute resolution obligations.</li>
+    </ul>
+  </main>
+  <footer>&copy; 2026 Emerald Codelines &middot; <a href="/privacy-policy.html">Privacy Policy</a></footer>
+  <script>
+    document.getElementById("deleteForm").addEventListener("submit", function (e) {
+      e.preventDefault();
+      const phone = document.getElementById("phone").value.trim();
+      const email = document.getElementById("email").value.trim();
+      const note = document.getElementById("note").value.trim();
+      const subject = encodeURIComponent("[PayLenze] Account Deletion Request - " + phone);
+      const body = encodeURIComponent(
+        "Please permanently delete my PayLenze account and associated personal data.\n\n" +
+        "Registered Phone: " + phone + "\n" +
+        "Contact Email: " + email + "\n" +
+        (note ? "Notes: " + note + "\n" : "")
+      );
+      window.location.href = "mailto:hello@emeraldcodelines.codes?subject=" + subject + "&body=" + body;
+      document.getElementById("status").textContent =
+        "Opening your email client to send your verified request to hello@emeraldcodelines.codes.";
+    });
+  </script>
+</body>
+</html>

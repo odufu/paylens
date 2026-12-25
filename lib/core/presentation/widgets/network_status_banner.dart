@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/core/services/network_status_provider.dart';
 
 class NetworkStatusBanner extends StatelessWidget {
@@ -33,18 +34,18 @@ class NetworkStatusBanner extends StatelessWidget {
               ),
             ],
           ),
-          child: const Row(
+          child: Row(
             children: [
-              Icon(
+              const Icon(
                 LucideIcons.wifiOff,
                 color: Colors.white,
                 size: 20,
               ),
-              SizedBox(width: 12),
+              const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'No Internet Connection. Please check your network settings.',
-                  style: TextStyle(
+                  context.tr('no_internet'),
+                  style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.bold,
                     fontSize: 14,

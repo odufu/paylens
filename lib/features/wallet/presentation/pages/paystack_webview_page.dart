@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:mspay/core/constants/api_constants.dart';
 
 class PaystackWebViewPage extends StatefulWidget {
   final String initialUrl;
@@ -49,7 +50,7 @@ class _PaystackWebViewPageState extends State<PaystackWebViewPage> {
 
   bool _isCallbackUrl(String url) {
     return url.startsWith('io.supabase.mspay://payment-callback') || 
-           url.startsWith('https://vacyxnehxpqvwtaimkgc.supabase.co/functions/v1/payment-success');
+           url.startsWith('${ApiConstants.supabaseUrl}/functions/v1/payment-success');
   }
 
   void _checkCallback(String url) {

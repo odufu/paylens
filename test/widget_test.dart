@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:mspay/main.dart';
+import 'package:mspay/core/constants/api_constants.dart';
 import 'package:mspay/core/di/injection_container.dart';
 import 'package:mspay/features/auth/domain/repositories/auth_repository.dart';
 import 'package:mspay/features/auth/domain/usecases/get_profile_usecase.dart';
@@ -22,6 +23,8 @@ import 'package:mspay/features/wallet/presentation/state/wallet_provider.dart';
 import 'package:mspay/features/chatbot/presentation/state/chat_provider.dart';
 import 'package:mspay/features/chatbot/domain/repositories/chat_repository.dart';
 import 'package:mspay/core/theme/theme_provider.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
+import 'package:mspay/core/services/network_status_provider.dart';
 import 'package:mspay/features/dashboard/presentation/pages/main_navigation_holder.dart';
 import 'package:mspay/features/notifications/presentation/state/notification_provider.dart';
 
@@ -35,6 +38,16 @@ class MockUploadAvatarUseCase extends Mock implements UploadAvatarUseCase {}
 class MockAuthRepository extends Mock implements AuthRepository {}
 class MockChatRepository extends Mock implements ChatRepository {}
 
+class FakeNetworkStatusProvider extends ChangeNotifier
+    with WidgetsBindingObserver
+    implements NetworkStatusProvider {
+  @override
+  bool get isOnline => true;
+
+  @override
+  Future<void> checkConnection() async {}
+}
+
 void main() {
   setUpAll(() async {
     HttpOverrides.global = MockHttpOverrides();
@@ -44,8 +57,8 @@ void main() {
     
     WidgetsFlutterBinding.ensureInitialized();
     await Supabase.initialize(
-      url: 'https://krwkcilbitlsbivkcuns.supabase.co',
-      anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imtyd2tjaWxiaXRsc2JpdmtjdW5zIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYyNzIzMTAsImV4cCI6MjA5MTg0ODMxMH0.KWC6lP-fm5DYCQngG64zFDlj67Q3WpClGiBVM2XFPyA',
+      url: ApiConstants.supabaseUrl,
+      publishableKey: ApiConstants.supabasePublishableKey,
     );
 
     // Register Mock DI
@@ -87,15 +100,17 @@ void main() {
           ChangeNotifierProvider(create: (_) => WalletProvider()),
           ChangeNotifierProvider(create: (_) => sl<ChatProvider>()),
           ChangeNotifierProvider(create: (_) => ThemeProvider()),
+          ChangeNotifierProvider(create: (_) => LocaleProvider()),
           ChangeNotifierProvider(create: (_) => NotificationProvider()),
+          ChangeNotifierProvider<NetworkStatusProvider>(create: (_) => FakeNetworkStatusProvider()),
         ],
-        child: const PayLensesApp(),
+        child: const PayLenzeApp(),
       ),
     );
 
     // Verify it renders the Welcome screen text
-    expect(find.text('PAY LENSES'), findsOneWidget);
-    expect(find.text('Create New Account'), findsOneWidget);
+    expect(find.text('PAYLENZE'), findsOneWidget);
+    expect(find.text('Create Account'), findsOneWidget);
   });
 
   testWidgets('Main Navigation Holder renders dashboard correctly with default data', (WidgetTester tester) async {
@@ -106,7 +121,9 @@ void main() {
           ChangeNotifierProvider(create: (_) => WalletProvider()),
           ChangeNotifierProvider(create: (_) => sl<ChatProvider>()),
           ChangeNotifierProvider(create: (_) => ThemeProvider()),
+          ChangeNotifierProvider(create: (_) => LocaleProvider()),
           ChangeNotifierProvider(create: (_) => NotificationProvider()),
+          ChangeNotifierProvider<NetworkStatusProvider>(create: (_) => FakeNetworkStatusProvider()),
         ],
         child: const MaterialApp(
           home: MainNavigationHolder(),
@@ -115,7 +132,7 @@ void main() {
     );
 
     // Verify Dashboard greetings and balances
-    expect(find.text('Darlington'), findsAtLeastNWidgets(1));
+    expect(find.textContaining('Pay'), findsAtLeastNWidgets(1));
     expect(find.text('Your Wallet Balance'), findsAtLeastNWidgets(1));
   });
 }

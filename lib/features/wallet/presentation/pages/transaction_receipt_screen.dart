@@ -1,21 +1,24 @@
-import 'dart:io';
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:provider/provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:intl/intl.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:provider/provider.dart';
 import 'package:mspay/core/constants/app_colors.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
+import 'package:mspay/core/presentation/widgets/branded_receipt_card.dart';
+import 'package:mspay/core/services/receipt_pdf_service.dart';
+import 'package:mspay/core/services/supabase_service.dart';
 import 'package:mspay/core/utils/currency_formatter.dart';
+import 'package:mspay/core/utils/receipt_export_helper.dart';
+import 'package:mspay/features/auth/presentation/state/auth_provider.dart';
+import 'package:mspay/features/chatbot/presentation/pages/chatbot_screen.dart';
+import 'package:mspay/features/wallet/data/models/budget_model.dart';
 import 'package:mspay/features/wallet/data/models/transaction_model.dart';
 import 'package:mspay/features/wallet/presentation/state/wallet_provider.dart';
-import 'package:mspay/features/chatbot/presentation/pages/chatbot_screen.dart';
 
-/// Responsive Full-Screen Bank-Grade Receipt Page with Image Export & WhatsApp Sharing
+/// Full-Screen Branded Business Receipt Page with real PDF & PNG download + sharing.
 class TransactionReceiptScreen extends StatefulWidget {
   final TransactionModel transaction;
 
@@ -31,38 +34,113 @@ class TransactionReceiptScreen extends StatefulWidget {
 class _TransactionReceiptScreenState extends State<TransactionReceiptScreen> {
   final GlobalKey _receiptKey = GlobalKey();
   bool _isRequerying = false;
-  bool _isCapturing = false;
+  bool _isExporting = false;
+  String? _exportLabel;
+  late ReceiptData _receiptData;
+
+  @override
+  void initState() {
+    super.initState();
+    final tx = widget.transaction;
+    final walletProvider = Provider.of<WalletProvider>(context, listen: false);
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+
+    BudgetModel? linkedBudget;
+    if (tx.category == TransactionCategory.budget &&
+        tx.vendorReference != null &&
+        tx.vendorReference!.isNotEmpty) {
+      for (final b in walletProvider.budgets) {
+        if (b.id == tx.vendorReference) {
+          linkedBudget = b;
+          break;
+        }
+      }
+    }
+
+    _receiptData = ReceiptData.fromTransaction(
+      tx,
+      accountHolderName: authProvider.userFullName,
+      walletId: authProvider.userPhone,
+      accountEmail: authProvider.userEmail,
+      kycVerified: walletProvider.kycVerified,
+      linkedBudget: linkedBudget,
+    );
+
+    _loadServerBreakdown();
+  }
+
+  /// Enriches receipt with customer-safe breakdown from Supabase RPC
+  /// (never exposes internal vendor costs or profit margins).
+  Future<void> _loadServerBreakdown() async {
+    final txId = widget.transaction.id;
+    if (txId.isEmpty) return;
+    try {
+      final res = await SupabaseService.client.rpc(
+        'get_receipt_breakdown',
+        params: {'p_tx_id': txId},
+      );
+      if (!mounted || res is! Map || res['success'] != true) return;
+
+      final cbApplied = (res['cashback_applied'] as num?)?.toDouble() ?? 0.0;
+      final cbEarned = (res['cashback_earned'] as num?)?.toDouble() ?? 0.0;
+      final gwFee = (res['gateway_fee'] as num?)?.toDouble() ?? 0.0;
+      final grossDeposit = (res['gross_deposit_amount'] as num?)?.toDouble();
+
+      setState(() {
+        _receiptData = _receiptData.copyWith(
+          accountHolderName: (res['account_holder_name'] as String?)?.trim().isNotEmpty == true
+              ? res['account_holder_name'] as String
+              : null,
+          walletId: (res['wallet_id'] as String?)?.trim().isNotEmpty == true
+              ? res['wallet_id'] as String
+              : null,
+          accountEmail: (res['email'] as String?)?.trim().isNotEmpty == true
+              ? res['email'] as String
+              : null,
+          kycVerified: res['kyc_verified'] as bool?,
+          cashbackApplied: cbApplied,
+          cashbackEarned: cbEarned,
+          gatewayFee: gwFee,
+          subtotalAmount: grossDeposit,
+        );
+      });
+    } catch (e) {
+      debugPrint('Receipt breakdown enrichment skipped: $e');
+    }
+  }
 
   Future<void> _handleRequery() async {
     if (widget.transaction.vendorReference == null || widget.transaction.vendorReference!.isEmpty) return;
 
-    setState(() {
-      _isRequerying = true;
-    });
-
+    setState(() => _isRequerying = true);
     try {
       final provider = Provider.of<WalletProvider>(context, listen: false);
       final res = await provider.requeryTransaction(widget.transaction.vendorReference!);
-
-      if (mounted) {
-        if (res != null) {
-          final newStatus = (res['status'] as String? ?? '').toUpperCase();
-          final newRemark = res['remark'] as String? ?? 'Status refreshed.';
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Transaction Status: $newStatus — $newRemark'),
-              backgroundColor: newStatus == 'SUCCESS' ? AppColors.successGreen : Colors.orange,
-            ),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Could not refresh transaction status from gateway.'),
-              backgroundColor: AppColors.errorRed,
-            ),
-          );
+      if (!mounted) return;
+      if (res != null) {
+        final newStatus = (res['status'] as String? ?? '').toLowerCase();
+        final newRemark = res['remark'] as String? ?? 'Status refreshed.';
+        if (newStatus.isNotEmpty) {
+          setState(() {
+            _receiptData = _receiptData.copyWith(
+              status: newStatus,
+              tokenOrPin: ReceiptData.extractTokenOrPin(newRemark),
+            );
+          });
         }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Transaction Status: ${newStatus.toUpperCase()} — $newRemark'),
+            backgroundColor: newStatus == 'success' ? AppColors.successGreen : Colors.orange,
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not refresh transaction status from gateway.'),
+            backgroundColor: AppColors.errorRed,
+          ),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -71,17 +149,13 @@ class _TransactionReceiptScreenState extends State<TransactionReceiptScreen> {
         );
       }
     } finally {
-      if (mounted) {
-        setState(() {
-          _isRequerying = false;
-        });
-      }
+      if (mounted) setState(() => _isRequerying = false);
     }
   }
 
-  /// Captures the high-resolution PNG bytes of the receipt card
   Future<Uint8List?> _captureReceiptPngBytes() async {
     try {
+      await WidgetsBinding.instance.endOfFrame;
       final boundary = _receiptKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
       if (boundary == null) return null;
       final image = await boundary.toImage(pixelRatio: 3.0);
@@ -93,96 +167,89 @@ class _TransactionReceiptScreenState extends State<TransactionReceiptScreen> {
     }
   }
 
-  /// Shares receipt PNG image directly to WhatsApp or native OS Share Sheet
-  Future<void> _shareReceiptAsImage() async {
-    setState(() => _isCapturing = true);
+  Future<void> _export({required bool asPdf, required bool share}) async {
+    if (_isExporting) return;
+    setState(() {
+      _isExporting = true;
+      _exportLabel = asPdf ? 'Preparing PDF...' : 'Preparing Image...';
+    });
+
     try {
-      final pngBytes = await _captureReceiptPngBytes();
-      if (pngBytes == null) {
-        throw Exception('Failed to generate receipt image');
+      final Uint8List bytes;
+      final String fileName;
+      final String mimeType;
+
+      if (asPdf) {
+        bytes = await ReceiptPdfService.buildPdf(_receiptData);
+        fileName = '${_receiptData.safeFileBase}.pdf';
+        mimeType = 'application/pdf';
+      } else {
+        final captured = await _captureReceiptPngBytes();
+        if (captured == null) {
+          throw Exception('Could not render receipt image.');
+        }
+        bytes = captured;
+        fileName = '${_receiptData.safeFileBase}.png';
+        mimeType = 'image/png';
       }
 
-      if (kIsWeb) {
-        _copyFormattedReceipt();
-        return;
-      }
-
-      final tempDir = await getTemporaryDirectory();
-      final filePath = '${tempDir.path}/PayLenses_Receipt_${widget.transaction.reference}.png';
-      final file = File(filePath);
-      await file.writeAsBytes(pngBytes);
-
-      await Share.shareXFiles(
-        [XFile(filePath)],
-        text: 'PayLenses Official Transaction Receipt\nReference: ${widget.transaction.reference}',
-        subject: 'PayLenses Transaction Receipt',
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not share receipt image: $e'), backgroundColor: AppColors.errorRed),
+      if (share) {
+        final saved = await ReceiptExportHelper.shareFile(
+          bytes: bytes,
+          fileName: fileName,
+          mimeType: mimeType,
+          text: 'PayLenze ${_receiptData.documentType}\nReference: ${_receiptData.reference}\nAmount: ${CurrencyFormatter.format(_receiptData.totalAmount)}',
+          subject: 'PayLenze ${_receiptData.documentType} - ${_receiptData.documentId}',
         );
+        if (kIsWeb && mounted && saved != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(context.trRead('receipt_downloaded', {'name': saved})),
+              backgroundColor: AppColors.successGreen,
+            ),
+          );
+        }
+      } else {
+        final saved = await ReceiptExportHelper.saveFile(
+          bytes: bytes,
+          fileName: fileName,
+          mimeType: mimeType,
+        );
+        if (mounted && saved != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                kIsWeb
+                    ? context.trRead('receipt_downloaded', {'name': saved})
+                    : context.trRead('receipt_saved', {'name': saved}),
+              ),
+              backgroundColor: AppColors.successGreen,
+            ),
+          );
+        }
       }
-    } finally {
-      if (mounted) setState(() => _isCapturing = false);
-    }
-  }
-
-  /// Downloads & saves the receipt image to user storage
-  Future<void> _downloadReceiptImage() async {
-    setState(() => _isCapturing = true);
-    try {
-      final pngBytes = await _captureReceiptPngBytes();
-      if (pngBytes == null) {
-        throw Exception('Failed to generate receipt image');
-      }
-
-      final dir = await getApplicationDocumentsDirectory();
-      final filePath = '${dir.path}/PayLenses_Receipt_${widget.transaction.reference}.png';
-      final file = File(filePath);
-      await file.writeAsBytes(pngBytes);
-
+    } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Receipt image saved: ${file.path}'),
-            backgroundColor: AppColors.successGreen,
+            content: Text('Export failed: $e'),
+            backgroundColor: AppColors.errorRed,
           ),
         );
       }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save receipt image: $e'), backgroundColor: AppColors.errorRed),
-        );
-      }
     } finally {
-      if (mounted) setState(() => _isCapturing = false);
+      if (mounted) {
+        setState(() {
+          _isExporting = false;
+          _exportLabel = null;
+        });
+      }
     }
   }
 
   void _copyFormattedReceipt() {
-    final tx = widget.transaction;
-    final isCredit = tx.amount > 0;
-    final summaryText = '''
-====================================
-      PAY LENSES TRANSACTION RECEIPT
-====================================
-Title       : ${tx.title}
-Sub-detail  : ${tx.subtitle}
-Amount      : ${isCredit ? '+' : '-'}${CurrencyFormatter.format(tx.amount.abs())}
-Status      : ${tx.status.name.toUpperCase()}
-Category    : ${tx.category.name.toUpperCase()}
-Reference   : ${tx.reference}
-Vendor Ref  : ${tx.vendorReference ?? 'N/A'}
-Gateway     : ${tx.provider}
-Date & Time : ${DateFormat('MMM dd, yyyy • hh:mm:ss a').format(tx.date)}
-====================================
-Thank you for using Pay Lenses!
-Borderless Financial Intelligence
-''';
-
-    Clipboard.setData(ClipboardData(text: summaryText));
+    final text = ReceiptPdfService.buildPlainTextSummary(_receiptData);
+    Clipboard.setData(ClipboardData(text: text));
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text('Official transaction receipt copied to clipboard!'),
@@ -193,7 +260,19 @@ Borderless Financial Intelligence
 
   void _reportToCustomerCare() {
     final tx = widget.transaction;
-    final reportPrompt = 'Support Request for Transaction Ref: ${tx.reference}\nTitle: ${tx.title}\nAmount: ${CurrencyFormatter.format(tx.amount.abs())}\nStatus: ${tx.status.name.toUpperCase()}';
+    final statusName = tx.status.name.toLowerCase();
+    final catName = tx.category.name.toLowerCase();
+    final String inferredCat = statusName == 'pending'
+        ? 'pending_bill'
+        : (statusName == 'failed'
+            ? 'failed_debit'
+            : (catName == 'wallet'
+                ? 'wallet_funding'
+                : (catName == 'transfers'
+                    ? 'p2p_transfer'
+                    : (catName == 'budget' ? 'budget_schedule' : 'missing_token'))));
+    final reportPrompt =
+        'Support Request for Transaction Ref: ${tx.reference}\nTitle: ${tx.title}\nAmount: ${CurrencyFormatter.format(tx.amount.abs())}\nStatus: ${tx.status.name.toUpperCase()}';
 
     Navigator.push(
       context,
@@ -201,6 +280,8 @@ Borderless Financial Intelligence
         builder: (_) => ChatbotScreen(
           initialText: reportPrompt,
           transactionId: tx.id,
+          customTitle: '${tx.status.name.toUpperCase()} ${tx.title}',
+          initialCategory: inferredCat,
         ),
       ),
     );
@@ -208,205 +289,193 @@ Borderless Financial Intelligence
 
   @override
   Widget build(BuildContext context) {
-    final tx = widget.transaction;
-    final isCredit = tx.amount > 0;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    Color statusColor = AppColors.successGreen;
-    String statusText = 'SUCCESSFUL';
-    if (tx.status == TransactionStatus.pending) {
-      statusColor = Colors.orange;
-      statusText = 'PENDING';
-    } else if (tx.status == TransactionStatus.failed) {
-      statusColor = AppColors.errorRed;
-      statusText = 'FAILED';
-    }
+    final tx = widget.transaction;
 
     return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF0D1114) : const Color(0xFFF4F6F8),
+      backgroundColor: isDark ? const Color(0xFF0A0F0D) : const Color(0xFFEEF2F0),
       appBar: AppBar(
-        title: const Text('Transaction Receipt', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        title: Text(
+          context.tr('transaction_receipt'),
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
         backgroundColor: AppColors.primaryForest,
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [
           IconButton(
-            icon: const Icon(LucideIcons.download, size: 20),
-            tooltip: 'Download Image',
-            onPressed: _isCapturing ? null : _downloadReceiptImage,
+            icon: const Icon(LucideIcons.copy, size: 19),
+            tooltip: context.tr('copy_summary'),
+            onPressed: _copyFormattedReceipt,
           ),
           IconButton(
-            icon: const Icon(LucideIcons.share2, size: 20),
-            tooltip: 'Share Receipt Image',
-            onPressed: _isCapturing ? null : _shareReceiptAsImage,
+            icon: const Icon(LucideIcons.fileDown, size: 20),
+            tooltip: context.tr('download_pdf'),
+            onPressed: _isExporting ? null : () => _export(asPdf: true, share: false),
+          ),
+          IconButton(
+            icon: const Icon(LucideIcons.share2, size: 19),
+            tooltip: context.tr('share_pdf'),
+            onPressed: _isExporting ? null : () => _export(asPdf: true, share: true),
           ),
         ],
       ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 24.0),
+            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 20.0),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 600),
+              constraints: const BoxConstraints(maxWidth: 580),
               child: Column(
                 children: [
-                  // Captured RepaintBoundary Component for Crisp PNG Rendering
                   RepaintBoundary(
                     key: _receiptKey,
-                    child: Card(
-                      elevation: 4,
-                      shadowColor: Colors.black12,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                      color: isDark ? const Color(0xFF141A1E) : Colors.white,
-                      child: Padding(
-                        padding: const EdgeInsets.all(28.0),
-                        child: Column(
-                          children: [
-                            // Watermark / Brand Header
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(8),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.primaryForest.withValues(alpha: 0.1),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: const Icon(LucideIcons.shieldCheck, color: AppColors.primaryForest, size: 20),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    const Text(
-                                      'PAY LENSES',
-                                      style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.0, fontSize: 14, color: AppColors.primaryForest),
-                                    ),
-                                  ],
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: statusColor.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      CircleAvatar(radius: 4, backgroundColor: statusColor),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        statusText,
-                                        style: TextStyle(color: statusColor, fontSize: 10, fontWeight: FontWeight.bold),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 24),
-
-                            // Amount Banner
-                            Text(
-                              isCredit ? 'Total Inflow Credited' : 'Total Outflow Charged',
-                              style: const TextStyle(fontSize: 12, color: AppColors.textGrey, fontWeight: FontWeight.w500),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              '${isCredit ? '+' : '-'}${CurrencyFormatter.format(tx.amount.abs())}',
-                              style: TextStyle(
-                                fontSize: 34,
-                                fontWeight: FontWeight.w900,
-                                color: isCredit ? AppColors.successGreen : (isDark ? Colors.white : AppColors.textDark),
-                              ),
-                            ),
-                            const SizedBox(height: 24),
-                            Divider(color: isDark ? Colors.white12 : Colors.grey.shade200),
-                            const SizedBox(height: 16),
-
-                            // Structured Detailed Fields
-                            _buildReceiptRow('Transaction Title', tx.title, isDark: isDark),
-                            _buildReceiptRow('Sub-details', tx.subtitle, isDark: isDark),
-                            _buildReceiptRow('Category', tx.category.name.toUpperCase(), isDark: isDark),
-                            _buildReceiptRow('Reference ID', tx.reference, isDark: isDark, copyable: true),
-                            if (tx.vendorReference != null && tx.vendorReference!.isNotEmpty)
-                              _buildReceiptRow('Vendor Reference', tx.vendorReference!, isDark: isDark, copyable: true),
-                            _buildReceiptRow('Payment Gateway', tx.provider, isDark: isDark),
-                            _buildReceiptRow('Date & Time', DateFormat('MMM dd, yyyy • hh:mm:ss a').format(tx.date), isDark: isDark),
-                          ],
-                        ),
-                      ),
+                    child: BrandedReceiptCard(
+                      data: _receiptData,
+                      showCopyButtons: true,
                     ),
                   ),
-                  const SizedBox(height: 24),
+                  if (_isExporting && _exportLabel != null) ...[
+                    const SizedBox(height: 14),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primaryForest),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          _exportLabel!,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white70 : AppColors.textDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 18),
 
                   // Requery Button for Pending Items
-                  if (tx.status == TransactionStatus.pending && tx.vendorReference != null && tx.vendorReference!.isNotEmpty) ...[
+                  if (_receiptData.status == 'pending' &&
+                      tx.vendorReference != null &&
+                      tx.vendorReference!.isNotEmpty) ...[
                     SizedBox(
                       width: double.infinity,
-                      height: 52,
+                      height: 48,
                       child: ElevatedButton.icon(
                         onPressed: _isRequerying ? null : _handleRequery,
                         icon: _isRequerying
-                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                            : const Icon(LucideIcons.refreshCw, size: 18),
-                        label: const Text('Requery Gateway Status', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : const Icon(LucideIcons.refreshCw, size: 17),
+                        label: Text(
+                          context.tr('check_status_now'),
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        ),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primaryForest,
+                          backgroundColor: const Color(0xFFB45309),
                           foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                   ],
 
-                  // Action Buttons: Share Image, Download Image, Report Issue
-                  Column(
+                  // Download Row: PDF & Image
+                  Row(
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: ElevatedButton.icon(
-                              onPressed: _isCapturing ? null : _shareReceiptAsImage,
-                              icon: const Icon(LucideIcons.share2, size: 16),
-                              label: const Text('Share Image (WhatsApp)'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.primaryForest,
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: _isCapturing ? null : _downloadReceiptImage,
-                              icon: const Icon(LucideIcons.download, size: 16),
-                              label: const Text('Save Image'),
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 48,
+                      Expanded(
                         child: ElevatedButton.icon(
-                          onPressed: _reportToCustomerCare,
-                          icon: const Icon(LucideIcons.headphones, size: 16),
-                          label: const Text('Report Issue to Customer Care'),
+                          onPressed: _isExporting ? null : () => _export(asPdf: true, share: false),
+                          icon: const Icon(LucideIcons.fileText, size: 16),
+                          label: Text(context.tr('download_pdf')),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.errorRed,
+                            backgroundColor: AppColors.primaryForest,
                             foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _isExporting ? null : () => _export(asPdf: false, share: false),
+                          icon: const Icon(LucideIcons.image, size: 16),
+                          label: Text(context.tr('download_image')),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: isDark ? AppColors.accentLime : AppColors.primaryForest,
+                            side: BorderSide(
+                              color: isDark ? AppColors.accentLime : AppColors.primaryForest,
+                              width: 1.3,
+                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           ),
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Share Row: PDF & Image
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _isExporting ? null : () => _export(asPdf: true, share: true),
+                          icon: const Icon(LucideIcons.share2, size: 16),
+                          label: Text(context.tr('share_pdf')),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: isDark ? Colors.white : AppColors.textDark,
+                            side: BorderSide(color: isDark ? Colors.white24 : Colors.grey.shade400),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _isExporting ? null : () => _export(asPdf: false, share: true),
+                          icon: const Icon(LucideIcons.send, size: 16),
+                          label: Text(context.tr('share_image')),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: isDark ? Colors.white : AppColors.textDark,
+                            side: BorderSide(color: isDark ? Colors.white24 : Colors.grey.shade400),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Report Issue
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: TextButton.icon(
+                      onPressed: _reportToCustomerCare,
+                      icon: const Icon(LucideIcons.headphones, size: 16, color: AppColors.errorRed),
+                      label: Text(
+                        context.tr('report_issue'),
+                        style: const TextStyle(color: AppColors.errorRed, fontWeight: FontWeight.w700),
+                      ),
+                      style: TextButton.styleFrom(
+                        backgroundColor: AppColors.errorRed.withValues(alpha: isDark ? 0.12 : 0.08),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -414,59 +483,6 @@ Borderless Financial Intelligence
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildReceiptRow(
-    String label,
-    String value, {
-    required bool isDark,
-    bool copyable = false,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: const TextStyle(color: AppColors.textGrey, fontSize: 12, fontWeight: FontWeight.w500)),
-          const SizedBox(width: 16),
-          Flexible(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    value,
-                    style: textThemeStyle(isDark),
-                    textAlign: TextAlign.end,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (copyable) ...[
-                  const SizedBox(width: 6),
-                  InkWell(
-                    onTap: () {
-                      Clipboard.setData(ClipboardData(text: value));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('$label copied!'), backgroundColor: AppColors.primaryForest),
-                      );
-                    },
-                    child: const Icon(LucideIcons.copy, size: 14, color: AppColors.primaryForest),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  TextStyle textThemeStyle(bool isDark) {
-    return TextStyle(
-      fontWeight: FontWeight.bold,
-      fontSize: 13,
-      color: isDark ? Colors.white : AppColors.textDark,
     );
   }
 }

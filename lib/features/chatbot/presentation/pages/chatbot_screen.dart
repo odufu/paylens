@@ -3,14 +3,28 @@ import 'package:provider/provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:intl/intl.dart';
 import 'package:mspay/core/constants/app_colors.dart';
+import 'package:mspay/core/constants/ticket_meta.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/features/chatbot/presentation/state/chat_provider.dart';
+import 'package:mspay/features/chatbot/presentation/pages/support_tickets_screen.dart';
+import 'package:mspay/features/chatbot/presentation/widgets/ticket_timeline_sheet.dart';
 import 'package:mspay/features/chatbot/data/models/chat_message_model.dart';
 
 /// User-facing WhatsApp-style Live Customer Support Chat Screen
 class ChatbotScreen extends StatefulWidget {
   final String? initialText;
   final String? transactionId;
-  const ChatbotScreen({super.key, this.initialText, this.transactionId});
+  final String? ticketId;
+  final String? initialCategory;
+  final String? customTitle;
+  const ChatbotScreen({
+    super.key,
+    this.initialText,
+    this.transactionId,
+    this.ticketId,
+    this.initialCategory,
+    this.customTitle,
+  });
 
   @override
   State<ChatbotScreen> createState() => _ChatbotScreenState();
@@ -25,9 +39,16 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final chatProvider = Provider.of<ChatProvider>(context, listen: false);
-      chatProvider.connectToLiveAgent(transactionId: widget.transactionId);
+      final langCode = Provider.of<LocaleProvider>(context, listen: false).code;
+      chatProvider.connectToLiveAgent(
+        transactionId: widget.transactionId,
+        ticketIdOverride: widget.ticketId,
+        customTitle: widget.customTitle,
+        issueCategory: widget.initialCategory,
+        languageCode: langCode,
+      );
       if (widget.initialText != null) {
-        chatProvider.sendMessage(widget.initialText!);
+        chatProvider.sendMessage(widget.initialText!, languageCode: langCode);
       }
     });
   }
@@ -54,14 +75,30 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
   void _handleSend(ChatProvider chatProvider) {
     final text = _messageController.text.trim();
     if (text.isNotEmpty) {
-      chatProvider.sendMessage(text);
+      final langCode = Provider.of<LocaleProvider>(context, listen: false).code;
+      chatProvider.sendMessage(text, languageCode: langCode);
       _messageController.clear();
       _scrollToBottom();
     }
   }
 
   void _handleQuickReply(ChatProvider chatProvider, String replyText) {
-    chatProvider.sendMessage(replyText);
+    final langCode = Provider.of<LocaleProvider>(context, listen: false).code;
+    if (replyText == context.trRead('chat_quick_ai')) {
+      chatProvider.switchToAiMode(languageCode: langCode);
+      return;
+    }
+    if (replyText == context.trRead('chat_quick_live')) {
+      chatProvider.connectToLiveAgent(
+        transactionId: widget.transactionId,
+        ticketIdOverride: widget.ticketId,
+        customTitle: widget.customTitle,
+        issueCategory: widget.initialCategory,
+        languageCode: langCode,
+      );
+      return;
+    }
+    chatProvider.sendMessage(replyText, languageCode: langCode);
     _scrollToBottom();
   }
 
@@ -89,37 +126,86 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
               ),
             ),
             const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Pay Lenses Customer Support',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                ),
-                Row(
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: const BoxDecoration(
-                        color: Colors.green,
-                        shape: BoxShape.circle,
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.tr('chat_header_title'),
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Row(
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: const BoxDecoration(
+                          color: Colors.green,
+                          shape: BoxShape.circle,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Text(
-                      'Online • WhatsApp Live Desk',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: AppColors.textLightGrey,
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          chatProvider.isAiMode
+                              ? context.tr('chat_ai_mode_label')
+                              : context.tr('chat_online_desk'),
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: AppColors.textLightGrey,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
           ],
         ),
+        actions: [
+          IconButton(
+            tooltip: context.tr('tkt_my_tickets'),
+            icon: const Icon(LucideIcons.listChecks, size: 19),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const SupportTicketsScreen()),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.accentLime,
+                backgroundColor: Colors.white.withValues(alpha: 0.1),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              ),
+              onPressed: () {
+                final langCode = Provider.of<LocaleProvider>(context, listen: false).code;
+                if (chatProvider.isAiMode) {
+                  chatProvider.connectToLiveAgent(
+                    transactionId: widget.transactionId,
+                    languageCode: langCode,
+                  );
+                } else {
+                  chatProvider.switchToAiMode(languageCode: langCode);
+                }
+              },
+              icon: Icon(
+                chatProvider.isAiMode ? LucideIcons.headphones : LucideIcons.sparkles,
+                size: 14,
+              ),
+              label: Text(
+                chatProvider.isAiMode
+                    ? context.tr('chat_live_mode_label')
+                    : context.tr('chat_ai_mode_label'),
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+        ],
         backgroundColor: AppColors.primaryForest,
         foregroundColor: Colors.white,
         elevation: 0,
@@ -129,6 +215,71 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
           constraints: const BoxConstraints(maxWidth: 800),
           child: Column(
             children: [
+              // Live Ticket Status & Stage Progress Strip (synced via Realtime!)
+              if (chatProvider.activeTicket != null && !chatProvider.isAiMode) ...[
+                Builder(builder: (_) {
+                  final t = chatProvider.activeTicket!;
+                  final status = (t['status'] ?? 'escalated').toString();
+                  final category = (t['issue_category'] ?? 'general').toString();
+                  final stageColor = TicketMeta.stageColor(status);
+                  final tId = (t['id'] ?? '').toString();
+                  return InkWell(
+                    onTap: () => showTicketTimelineSheet(
+                      context,
+                      ticketId: tId,
+                      ticketSnapshot: t,
+                    ),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                      decoration: BoxDecoration(
+                        color: isDark ? const Color(0xFF162024) : Colors.white,
+                        border: Border(
+                          bottom: BorderSide(color: isDark ? Colors.white10 : Colors.grey.shade200),
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              Icon(TicketMeta.categoryIcon(category), size: 14, color: stageColor),
+                              const SizedBox(width: 6),
+                              Text(
+                                tId,
+                                style: const TextStyle(fontSize: 11.5, fontFamily: 'monospace', fontWeight: FontWeight.w800),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  context.tr(TicketMeta.categoryLocalizationKey(category)),
+                                  style: TextStyle(fontSize: 11, color: isDark ? Colors.white70 : AppColors.textGrey),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: stageColor.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(99),
+                                ),
+                                child: Text(
+                                  context.tr(TicketMeta.stageLocalizationKey(status)).toUpperCase(),
+                                  style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: stageColor),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Icon(LucideIcons.history, size: 14, color: AppColors.primaryForest),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          TicketStageProgressBar(status: status, isDark: isDark),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              ],
+
               // Linked Transaction Context Banner (if any)
               if (widget.transactionId != null)
                 Container(
@@ -141,7 +292,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Linked Transaction Reference: ${widget.transactionId}',
+                          context.tr('chat_linked_ref', {'ref': widget.transactionId ?? ''}),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -196,7 +347,9 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                           ],
                         ),
                         child: Text(
-                          'Support Desk is typing...',
+                          chatProvider.isAiMode
+                              ? context.tr('chat_typing_ai')
+                              : context.tr('chat_typing_live'),
                           style: TextStyle(
                             fontSize: 12,
                             fontStyle: FontStyle.italic,
@@ -224,7 +377,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                           onSubmitted: (_) => _handleSend(chatProvider),
                           style: TextStyle(color: isDark ? Colors.white : AppColors.textDark, fontSize: 14),
                           decoration: InputDecoration(
-                            hintText: 'Message customer support...',
+                            hintText: context.tr('chat_hint'),
                             hintStyle: TextStyle(color: isDark ? Colors.white38 : Colors.grey.shade400, fontSize: 14),
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 20,

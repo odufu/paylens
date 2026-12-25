@@ -8,7 +8,11 @@ class ChatRepositoryImpl implements ChatRepository {
   ChatRepositoryImpl(this._remoteDataSource);
 
   @override
-  Future<String> getReply(String message, List<ChatMessageModel> history) {
-    return _remoteDataSource.generateReply(message, history);
+  Future<String> getReply(
+    String message,
+    List<ChatMessageModel> history, {
+    String language = 'en',
+  }) {
+    return _remoteDataSource.generateReply(message, history, language: language);
   }
 }

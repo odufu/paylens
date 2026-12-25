@@ -19,11 +19,11 @@ class ProviderRouterService {
     _subscribeRealtime();
   }
 
-  /// Refreshes active provider routing rules from Supabase `provider_configs`
+  /// Refreshes active provider routing rules from public non-secret `provider_routing_status`
   static Future<void> refresh() async {
     try {
       final res = await SupabaseService.client
-          .from('provider_configs')
+          .from('provider_routing_status')
           .select('id, name, category, environment, is_primary, is_active');
 
       if (res != null && (res as List).isNotEmpty) {
@@ -82,12 +82,12 @@ class ProviderRouterService {
     }
   }
 
-  /// Subscribes to Supabase Realtime table changes on `provider_configs`
+  /// Subscribes to Supabase Realtime table changes on `provider_routing_status`
   static void _subscribeRealtime() {
     try {
       _realtimeSubscription?.cancel();
       _realtimeSubscription = SupabaseService.client
-          .from('provider_configs')
+          .from('provider_routing_status')
           .stream(primaryKey: ['id'])
           .listen((data) {
             if (data.isNotEmpty) {

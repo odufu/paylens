@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mspay/core/constants/app_colors.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
+import 'package:mspay/core/presentation/widgets/coachmark_modal.dart';
 import 'package:mspay/features/auth/presentation/state/auth_provider.dart';
 import 'package:mspay/features/profile/presentation/pages/admin_console_screen.dart';
+import 'package:mspay/features/profile/presentation/pages/support_console_screen.dart';
 import 'package:mspay/features/dashboard/presentation/pages/dashboard_screen.dart';
 import 'package:mspay/features/wallet/presentation/pages/fund_wallet_screen.dart';
 import 'package:mspay/features/wallet/presentation/pages/budget_screen.dart';
@@ -23,27 +26,37 @@ class MainNavigationHolder extends StatefulWidget {
 
 class MainNavigationHolderState extends State<MainNavigationHolder> {
   int _currentIndex = 0;
+  int _budgetTourRequestId = 0;
   bool _isSideNavCollapsed = false;
-
-  late final List<Widget> _pages;
 
   @override
   void initState() {
     super.initState();
-    _pages = [
-      const DashboardScreen(),
-      const BudgetScreen(), // Budgeting tab
-      const FundWalletScreen(), // Center tab displays Fund Wallet
-      const TransactionHistoryScreen(), // Services/History tab (using History for detail here)
-      const ProfileScreen(),            // Profile Screen
-    ];
   }
 
   void onTabSelected(int index) {
+    if (_currentIndex == 1 && index != 1) {
+      CoachmarkModal.dismissActive(markSessionDismissed: false);
+    }
     setState(() {
       _currentIndex = index;
+      if (index == 1) {
+        _budgetTourRequestId++;
+      }
     });
   }
+
+  List<Widget> _buildPages() => [
+        const DashboardScreen(),
+        BudgetScreen(
+          isActive: _currentIndex == 1,
+          autoStartTour: true,
+          tourRequestId: _budgetTourRequestId,
+        ),
+        const FundWalletScreen(),
+        const TransactionHistoryScreen(),
+        const ProfileScreen(),
+      ];
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +87,7 @@ class MainNavigationHolderState extends State<MainNavigationHolder> {
               Expanded(
                 child: IndexedStack(
                   index: _currentIndex,
-                  children: _pages,
+                  children: _buildPages(),
                 ),
               ),
             ],
@@ -87,23 +100,30 @@ class MainNavigationHolderState extends State<MainNavigationHolder> {
     return Scaffold(
       body: IndexedStack(
         index: _currentIndex,
-        children: _pages,
+        children: _buildPages(),
       ),
       // Floating Action Button (FAB) or Support FAB for Chatbot
-      floatingActionButton: _currentIndex != 2 && _currentIndex != 1 
-          ? FloatingActionButton(
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const ChatbotScreen()),
-                );
-              },
-              backgroundColor: AppColors.primaryForest,
-              child: Badge(
-                isLabelVisible: chatProvider.hasUnreadMessages,
-                backgroundColor: AppColors.errorRed,
-                child: const Icon(
-                  LucideIcons.messageSquare,
-                  color: AppColors.accentLime,
+      floatingActionButton: _currentIndex != 2 && _currentIndex != 1
+          ? SizedBox(
+              width: 48,
+              height: 48,
+              child: FloatingActionButton(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const ChatbotScreen()),
+                  );
+                },
+                backgroundColor: AppColors.primaryForest,
+                elevation: 4,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                child: Badge(
+                  isLabelVisible: chatProvider.hasUnreadMessages,
+                  backgroundColor: AppColors.errorRed,
+                  child: const Icon(
+                    LucideIcons.messageSquare,
+                    color: AppColors.accentLime,
+                    size: 20,
+                  ),
                 ),
               ),
             )
@@ -129,11 +149,11 @@ class MainNavigationHolderState extends State<MainNavigationHolder> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildNavItem(0, LucideIcons.home, 'Home'),
-                _buildNavItem(1, LucideIcons.lock, 'Budgeting'),
+                _buildNavItem(0, LucideIcons.home, context.tr('nav_home')),
+                _buildNavItem(1, LucideIcons.lock, context.tr('nav_budgeting')),
                 _buildCenterFundButton(),
-                _buildNavItem(3, LucideIcons.history, 'History'),
-                _buildNavItem(4, LucideIcons.user, 'Profile'),
+                _buildNavItem(3, LucideIcons.history, context.tr('nav_history')),
+                _buildNavItem(4, LucideIcons.user, context.tr('nav_profile')),
               ],
             ),
           ),
@@ -161,7 +181,7 @@ class MainNavigationHolderState extends State<MainNavigationHolder> {
                   const Icon(LucideIcons.wallet, color: AppColors.accentLime, size: 22),
                   const SizedBox(width: 8),
                   Text(
-                    'PAYLENSES',
+                    'PAYLENZE',
                     style: textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w900,
                       color: Colors.white,
@@ -184,7 +204,7 @@ class MainNavigationHolderState extends State<MainNavigationHolder> {
                 _buildDesktopSideNavItem(
                   index: 0,
                   icon: LucideIcons.home,
-                  label: 'Home Dashboard',
+                  label: context.tr('nav_home_dashboard'),
                   isActive: _currentIndex == 0,
                   isDark: isDark,
                   textTheme: textTheme,
@@ -193,7 +213,7 @@ class MainNavigationHolderState extends State<MainNavigationHolder> {
                 _buildDesktopSideNavItem(
                   index: 1,
                   icon: LucideIcons.lock,
-                  label: 'Budget Pool',
+                  label: context.tr('nav_budget_pool'),
                   isActive: _currentIndex == 1,
                   isDark: isDark,
                   textTheme: textTheme,
@@ -202,7 +222,7 @@ class MainNavigationHolderState extends State<MainNavigationHolder> {
                 _buildDesktopSideNavItem(
                   index: 2,
                   icon: LucideIcons.plusCircle,
-                  label: 'Fund Wallet',
+                  label: context.tr('nav_fund_wallet'),
                   isActive: _currentIndex == 2,
                   isDark: isDark,
                   textTheme: textTheme,
@@ -211,7 +231,7 @@ class MainNavigationHolderState extends State<MainNavigationHolder> {
                 _buildDesktopSideNavItem(
                   index: 3,
                   icon: LucideIcons.history,
-                  label: 'Vending History',
+                  label: context.tr('nav_vending_history'),
                   isActive: _currentIndex == 3,
                   isDark: isDark,
                   textTheme: textTheme,
@@ -220,28 +240,32 @@ class MainNavigationHolderState extends State<MainNavigationHolder> {
                 _buildDesktopSideNavItem(
                   index: 4,
                   icon: LucideIcons.user,
-                  label: 'User Profile',
+                  label: context.tr('nav_user_profile'),
                   isActive: _currentIndex == 4,
                   isDark: isDark,
                   textTheme: textTheme,
                 ),
 
-                // Admin Console link if user is an admin
-                if (authProvider.isAdmin) ...[
+                // Admin Console link if user is an admin or staff member
+                if (authProvider.isAdmin || authProvider.isStaff) ...[
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 8.0),
                     child: Divider(height: 1, thickness: 1, color: Colors.white12),
                   ),
                   _buildDesktopSideNavItem(
                     index: -2, // Unique index trigger
-                    icon: LucideIcons.shieldCheck,
-                    label: 'Admin Console',
+                    icon: authProvider.isSupport ? LucideIcons.headphones : LucideIcons.shieldCheck,
+                    label: authProvider.isSupport ? 'Support Desk' : context.tr('nav_admin_console'),
                     isActive: false,
                     isDark: isDark,
                     textTheme: textTheme,
                     onTap: () {
                       Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const AdminConsoleScreen()),
+                        MaterialPageRoute(
+                          builder: (_) => authProvider.isSupport
+                              ? const SupportConsoleScreen()
+                              : const AdminConsoleScreen(),
+                        ),
                       );
                     },
                   ),
@@ -258,7 +282,7 @@ class MainNavigationHolderState extends State<MainNavigationHolder> {
                 _buildDesktopSideNavItem(
                   index: -3,
                   icon: LucideIcons.messageSquare,
-                  label: 'Ask AI Chatbot',
+                  label: context.tr('nav_ai_chatbot'),
                   isActive: false,
                   isDark: isDark,
                   textTheme: textTheme,

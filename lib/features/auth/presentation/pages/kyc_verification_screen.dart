@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mspay/core/constants/app_colors.dart';
-import 'package:mspay/core/utils/currency_formatter.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/features/wallet/presentation/state/wallet_provider.dart';
 import 'package:mspay/features/notifications/presentation/state/notification_provider.dart';
 
@@ -76,8 +76,8 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
         if (mounted) {
           Provider.of<NotificationProvider>(context, listen: false).addNotification(
             context,
-            title: 'Identity Verification Successful',
-            body: 'Your dedicated Paystack Wema Bank & Titan Trust accounts have been activated.',
+            title: 'Upgraded to Tier 2 (BVN Verified)',
+            body: 'Your account has been upgraded to Tier 2. Special offers for Tier 2 holders are coming soon.',
             category: 'alerts',
           );
         }
@@ -108,7 +108,7 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Identity Verification', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(context.tr('kyc_title'), style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: AppColors.primaryForest,
         foregroundColor: Colors.white,
         elevation: 0,
@@ -195,12 +195,12 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Verify Your Identity',
+          context.tr('kyc_title'),
           style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
         Text(
-          'To generate your dedicated Wema and Titan Trust funding accounts, CBN guidelines require us to verify your Bank Verification Number (BVN).',
+          context.tr('kyc_subtitle'),
           style: textTheme.bodyMedium?.copyWith(color: AppColors.textGrey, height: 1.5),
         ),
         const SizedBox(height: 24),
@@ -235,7 +235,7 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
               _buildDisclosureBullet(
                 icon: LucideIcons.ban,
                 title: 'No Fund Access',
-                subtitle: 'Entering your BVN does NOT give Pay Lenses access to your bank balance, account credentials, or funds.',
+                subtitle: 'Entering your BVN does NOT give PayLenze access to your bank balance, account credentials, or funds.',
               ),
               const SizedBox(height: 12),
               _buildDisclosureBullet(
@@ -262,12 +262,12 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
-            child: const Row(
+            child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text('I Understand, Continue', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                SizedBox(width: 8),
-                Icon(LucideIcons.arrowRight, size: 16),
+                Text(context.tr('continue_btn'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                const SizedBox(width: 8),
+                const Icon(LucideIcons.arrowRight, size: 16),
               ],
             ),
           ),
@@ -322,10 +322,10 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
             controller: _bvnController,
             keyboardType: TextInputType.number,
             maxLength: 11,
-            decoration: const InputDecoration(
-              labelText: 'Bank Verification Number (BVN)',
-              hintText: 'Enter 11-digit BVN',
-              prefixIcon: Icon(LucideIcons.hash),
+            decoration: InputDecoration(
+              labelText: context.tr('bvn_label'),
+              hintText: context.tr('bvn_hint'),
+              prefixIcon: const Icon(LucideIcons.hash),
               counterText: '',
             ),
             validator: (val) {
@@ -342,10 +342,10 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
             controller: _dobController,
             readOnly: true,
             onTap: () => _selectDate(context),
-            decoration: const InputDecoration(
-              labelText: 'Date of Birth',
+            decoration: InputDecoration(
+              labelText: context.tr('dob_label'),
               hintText: 'YYYY-MM-DD',
-              prefixIcon: Icon(LucideIcons.calendar),
+              prefixIcon: const Icon(LucideIcons.calendar),
             ),
             validator: (val) {
               if (val == null || val.isEmpty) {
@@ -360,10 +360,10 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
           TextFormField(
             controller: _phoneController,
             keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-              labelText: 'Associated Phone Number',
+            decoration: InputDecoration(
+              labelText: context.tr('phone_number'),
               hintText: 'e.g. 08012345678',
-              prefixIcon: Icon(LucideIcons.phone),
+              prefixIcon: const Icon(LucideIcons.phone),
             ),
             validator: (val) {
               if (val == null || val.trim().length < 10) {
@@ -415,7 +415,7 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
                       height: 24,
                       child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
                     )
-                  : const Text('Verify Identity', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  : Text(context.tr('verify_bvn_btn'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
             ),
           ),
           const SizedBox(height: 16),
@@ -445,14 +445,14 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
         ),
         const SizedBox(height: 24),
         Text(
-          'Verification Successful!',
+          context.tr('kyc_verified_title'),
           style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 8),
-        const Text(
-          'Your identity has been verified successfully. Your dedicated bank accounts have been generated.',
-          style: TextStyle(color: AppColors.textGrey, fontSize: 13, height: 1.4),
+        Text(
+          context.tr('kyc_verified_sub'),
+          style: const TextStyle(color: AppColors.textGrey, fontSize: 13, height: 1.4),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 32),
@@ -483,7 +483,7 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
-            child: const Text('Go back to Dashboard', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            child: Text(context.tr('done_btn'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
           ),
         ),
       ],

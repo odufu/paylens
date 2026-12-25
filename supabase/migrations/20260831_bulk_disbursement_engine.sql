@@ -1,4 +1,4 @@
-﻿-- ============================================================================
+-- ============================================================================
 -- SUPABASE MIGRATION: Enterprise Bulk Grant & Payroll Disbursement Engine
 -- Date: 2026-08-31
 -- Description: Creates bulk_disbursements, bulk_disbursement_items, 
@@ -112,7 +112,7 @@ BEGIN
 
     -- 5. Record wallet transaction outflow log
     INSERT INTO public.transactions (
-        user_id,
+        profile_id,
         title,
         subtitle,
         amount,

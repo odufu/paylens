@@ -3,7 +3,9 @@ import 'package:provider/provider.dart';
 import 'package:mspay/core/presentation/widgets/transaction_security_gate.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mspay/core/constants/app_colors.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/core/utils/currency_formatter.dart';
+import 'package:mspay/core/utils/tx_status_helper.dart';
 import 'package:mspay/core/presentation/widgets/branded_spinner.dart';
 import 'package:mspay/features/wallet/presentation/state/wallet_provider.dart';
 import 'package:mspay/features/wallet/data/models/transaction_model.dart';
@@ -163,7 +165,7 @@ class _CableTvScreenState extends State<CableTvScreen> {
     setState(() {
       _isPaying = true;
     });
-    BrandedLoadingOverlay.show(context, message: 'Processing subscription...');
+    BrandedLoadingOverlay.show(context, message: 'Processing subscription...', progress: 0.22);
 
     final purchaseResult = await VtPassService.purchaseProduct(
       serviceType: 'Cable TV',
@@ -174,48 +176,13 @@ class _CableTvScreenState extends State<CableTvScreen> {
     );
 
     if (mounted) {
-      bool isActuallySuccess = purchaseResult.success;
-      bool isActuallyPending = purchaseResult.isPending;
-      String? actualTransactionId = purchaseResult.transactionId;
-      String? actualError = purchaseResult.error;
-
-      if (purchaseResult.isPending && purchaseResult.transactionId != null && purchaseResult.transactionId!.isNotEmpty) {
-        int attempts = 0;
-        const maxAttempts = 5;
-        bool resolved = false;
-
-        while (attempts < maxAttempts && !resolved) {
-          if (!mounted) break;
-          attempts++;
-          BrandedLoadingOverlay.show(
-            context,
-            message: 'Verifying transaction status (attempt $attempts of $maxAttempts)...',
-          );
-          await Future.delayed(const Duration(seconds: 3));
-          
-          try {
-            final res = await walletProvider.requeryTransaction(purchaseResult.transactionId!);
-            if (res != null) {
-              final status = res['status']?.toString().toLowerCase();
-              final remark = res['remark']?.toString();
-              if (status == 'success') {
-                resolved = true;
-                isActuallySuccess = true;
-                isActuallyPending = false;
-              } else if (status == 'failed') {
-                resolved = true;
-                isActuallySuccess = false;
-                isActuallyPending = false;
-                actualError = remark ?? 'Transaction failed.';
-              }
-            }
-          } catch (e) {
-            debugPrint('Error during status requery: $e');
-          }
-        }
-      }
+      final bool isActuallySuccess = purchaseResult.success;
+      final bool isActuallyPending = purchaseResult.isPending;
+      final String? actualTransactionId = purchaseResult.transactionId;
+      final String? actualError = purchaseResult.error;
 
       if (isActuallySuccess) {
+        BrandedLoadingOverlay.update(context, message: 'Finalizing receipt...', progress: 0.88);
         final bool success = await walletProvider.payBill(
           amount: totalDebit,
           serviceName: widget.budget != null ? widget.budget!.title : '$_selectedProvider Subscription',
@@ -231,12 +198,11 @@ class _CableTvScreenState extends State<CableTvScreen> {
           providerName: _selectedProvider,
           cashbackApplied: cashbackApplied,
           isBudgetExecution: widget.budget != null,
+          budgetId: widget.budget?.id,
         );
 
         if (success) {
-          if (widget.budget != null) {
-            await walletProvider.deductFromBudget(widget.budget!.id, totalDebit);
-          } else {
+          if (widget.budget == null) {
             final earnedPoints = (amount * walletProvider.pointsRate).toInt();
             if (earnedPoints > 0) {
               await walletProvider.addLoyaltyPoints(earnedPoints);
@@ -245,12 +211,13 @@ class _CableTvScreenState extends State<CableTvScreen> {
         }
 
         if (mounted) {
-          BrandedLoadingOverlay.hide(context);
           setState(() {
             _isPaying = false;
           });
 
           if (success) {
+            await BrandedLoadingOverlay.showSuccess(context, message: 'Subscription successful!');
+            if (!mounted) return;
             await showModalBottomSheet(
               context: context,
               isScrollControlled: true,
@@ -261,38 +228,80 @@ class _CableTvScreenState extends State<CableTvScreen> {
                 amount: totalDebit,
                 transactionId: actualTransactionId ?? 'CK-UNKNOWN',
                 providerName: 'ClubKonnect',
+                popParentOnDone: false,
               ),
             );
             if (mounted) {
               Navigator.of(context).pop(); // Go back to home
             }
+          } else {
+            BrandedLoadingOverlay.hide(context);
           }
         }
       } else if (isActuallyPending) {
-        final ticketId = await walletProvider.logPendingTransaction(
+        await walletProvider.logPendingTransaction(
           amount: totalDebit,
           serviceName: '$_selectedProvider Subscription',
           billDetails: 'Card: ${_smartcardController.text} • ${_selectedPackage!['name']}',
           category: TransactionCategory.bills,
           errorReason: actualError ?? 'Transaction is pending network operator confirmation.',
           vendorReference: actualTransactionId,
+          baseAmount: baseAmount,
+          serviceType: 'cable',
+          providerName: _selectedProvider,
+          cashbackApplied: cashbackApplied,
+          isBudgetExecution: widget.budget != null,
+          budgetId: widget.budget?.id,
         );
 
-        if (mounted) {
-          BrandedLoadingOverlay.hide(context);
-          setState(() {
-            _isPaying = false;
-          });
+        final confirm = await quickConfirmPending(
+          context,
+          vendorReference: actualTransactionId,
+          requeryFn: (ref) => walletProvider.requeryTransaction(ref, syncAfter: false),
+        );
 
-          await PendingDialog.show(
+        if (!mounted) return;
+        setState(() {
+          _isPaying = false;
+        });
+
+        if (confirm.isFailed) {
+          BrandedLoadingOverlay.hide(context);
+          await FailureDialog.show(
             context,
-            title: 'Transaction Pending',
-            message: 'Your payment is being processed by the operator. Please do not retry to avoid duplicate debit. You can check status in transaction history.',
-            ticketId: ticketId ?? '#TKT-UNKNOWN',
+            title: 'Payment Failed',
+            message: confirm.remark ?? actualError ?? 'Transaction failed on provider.',
+            ticketId: actualTransactionId ?? '#PENDING',
           );
-          if (mounted) {
-            Navigator.of(context).pop(); // Go back to home
+          if (mounted) Navigator.of(context).pop();
+        } else {
+          if (confirm.isSuccess) {
+            await BrandedLoadingOverlay.showSuccess(context, message: 'Subscription successful!');
+          } else {
+            BrandedLoadingOverlay.hide(context);
           }
+          if (!mounted) return;
+          await showModalBottomSheet(
+            context: context,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
+            builder: (_) => ReceiptModal(
+              serviceTitle: '$_selectedProvider Subscription',
+              recipient: '$_verifiedCustomerName (${_smartcardController.text})',
+              amount: totalDebit,
+              transactionId: actualTransactionId ?? 'PROCESSING',
+              providerName: _selectedProvider,
+              isProcessing: !confirm.isSuccess,
+              statusSubtitle: confirm.isSuccess
+                  ? (confirm.remark ?? 'Confirmed delivered by operator.')
+                  : 'Order accepted and awaiting final operator confirmation. Tap "Check Status Now" below or view it in History.',
+              onCheckStatus: (!confirm.isSuccess && actualTransactionId != null && actualTransactionId.isNotEmpty)
+                  ? () => walletProvider.requeryTransaction(actualTransactionId)
+                  : null,
+              popParentOnDone: false,
+            ),
+          );
+          if (mounted) Navigator.of(context).pop();
         }
       } else {
         final errorMsg = actualError ?? 'Transaction failed. Please try again.';
@@ -333,7 +342,7 @@ class _CableTvScreenState extends State<CableTvScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Cable TV Subscription'),
+        title: Text(context.tr('cable_tv')),
         backgroundColor: AppColors.primaryForest,
         foregroundColor: Colors.white,
         elevation: 0,
@@ -369,7 +378,7 @@ class _CableTvScreenState extends State<CableTvScreen> {
                 ),
               ],
               Text(
-                'Select Cable Provider',
+                context.tr('select_provider'),
                 style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, fontSize: 16),
               ),
               const SizedBox(height: 12),
@@ -429,7 +438,7 @@ class _CableTvScreenState extends State<CableTvScreen> {
                 keyboardType: TextInputType.number,
                 maxLength: 11,
                 decoration: InputDecoration(
-                  labelText: 'Smartcard / IUC / Decoder Number',
+                  labelText: context.tr('smartcard_number'),
                   hintText: 'Enter 11-digit number',
                   prefixIcon: const Icon(LucideIcons.hash),
                   counterText: '',
@@ -600,7 +609,7 @@ class _CableTvScreenState extends State<CableTvScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text('Convenience Fee', style: TextStyle(color: AppColors.textGrey, fontSize: 13)),
+                                Text(context.tr('convenience_fee'), style: const TextStyle(color: AppColors.textGrey, fontSize: 13)),
                                 Text(CurrencyFormatter.format(fee), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.primaryForest)),
                               ],
                             ),
@@ -608,7 +617,7 @@ class _CableTvScreenState extends State<CableTvScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text('Total Debit', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                Text(context.tr('total_debit'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                                 Text(CurrencyFormatter.format(total), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.primaryForest)),
                               ],
                             ),
@@ -617,8 +626,8 @@ class _CableTvScreenState extends State<CableTvScreen> {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  const Text('Rewards Earned', style: TextStyle(color: AppColors.successGreen, fontSize: 12, fontWeight: FontWeight.bold)),
-                                  Text('+$earnedPoints LensPoints', style: const TextStyle(color: AppColors.successGreen, fontWeight: FontWeight.bold, fontSize: 12)),
+                                  Text(context.tr('rewards_earned'), style: const TextStyle(color: AppColors.successGreen, fontSize: 12, fontWeight: FontWeight.bold)),
+                                  Text(context.tr('cashback_plus', {'amt': '$earnedPoints'}), style: const TextStyle(color: AppColors.successGreen, fontWeight: FontWeight.bold, fontSize: 12)),
                                 ],
                               ),
                             ],
@@ -692,7 +701,7 @@ class _CableTvScreenState extends State<CableTvScreen> {
                 const SizedBox(height: 12),
                 Center(
                   child: Text(
-                    'Available Balance: ${CurrencyFormatter.format(walletProvider.balance)}',
+                    context.tr('available_balance_label', {'amt': CurrencyFormatter.format(walletProvider.balance)}),
                     style: const TextStyle(fontSize: 12, color: AppColors.textGrey, fontWeight: FontWeight.w600),
                   ),
                 ),

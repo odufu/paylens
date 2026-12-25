@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:mspay/core/constants/app_colors.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/core/presentation/widgets/branded_spinner.dart';
 import 'package:mspay/features/auth/presentation/pages/sign_in_screen.dart';
 import 'package:mspay/features/auth/presentation/pages/sign_up_screen.dart';
@@ -41,7 +42,7 @@ class WelcomeScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'Pay Lenses cannot run on compromised, rooted, or jailbroken devices to protect your wallet and financial assets.',
+                  'PayLenze cannot run on compromised, rooted, or jailbroken devices to protect your wallet and financial assets.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.grey.shade400,
@@ -118,7 +119,7 @@ class WelcomeScreen extends StatelessWidget {
 
                       // Brand Name & Subtitle
                       Text(
-                        'PAY LENSES',
+                        'PAYLENZE',
                         textAlign: TextAlign.center,
                         style: textTheme.headlineMedium?.copyWith(
                           color: Colors.white,
@@ -128,7 +129,7 @@ class WelcomeScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 14),
                       Text(
-                        'Experience premium mobile wealth management and automated utilities. Settle bills instantly via Paystack and VTPass.',
+                        context.tr('welcome_sub'),
                         textAlign: TextAlign.center,
                         style: textTheme.bodyMedium?.copyWith(
                           color: Colors.white.withValues(alpha: 0.8),
@@ -157,9 +158,9 @@ class WelcomeScreen extends StatelessWidget {
                               borderRadius: BorderRadius.circular(16),
                             ),
                           ),
-                          child: const Text(
-                            'Log In to Account',
-                            style: TextStyle(
+                          child: Text(
+                            context.tr('sign_in'),
+                            style: const TextStyle(
                               fontWeight: FontWeight.w900,
                               fontSize: 16,
                             ),
@@ -184,9 +185,9 @@ class WelcomeScreen extends StatelessWidget {
                               borderRadius: BorderRadius.circular(16),
                             ),
                           ),
-                          child: const Text(
-                            'Create New Account',
-                            style: TextStyle(
+                          child: Text(
+                            context.tr('sign_up'),
+                            style: const TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 16,
                             ),
@@ -199,7 +200,7 @@ class WelcomeScreen extends StatelessWidget {
                         Center(
                           child: TextButton.icon(
                             onPressed: () async {
-                              final url = Uri.parse('PayLense.apk');
+                              final url = Uri.parse('https://paylenze.com/PayLenze.apk');
                               if (await canLaunchUrl(url)) {
                                 await launchUrl(
                                   url,
@@ -214,9 +215,9 @@ class WelcomeScreen extends StatelessWidget {
                               color: AppColors.accentLime,
                               size: 20,
                             ),
-                            label: const Text(
-                              'Download Android App (APK)',
-                              style: TextStyle(
+                            label: Text(
+                              context.tr('download_apk'),
+                              style: const TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 13,

@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mspay/core/constants/app_colors.dart';
+import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/core/presentation/widgets/branded_spinner.dart';
+import 'package:mspay/core/utils/phone_utils.dart';
 import 'package:mspay/features/auth/presentation/state/auth_provider.dart';
 import 'package:mspay/core/services/network_status_provider.dart';
 
@@ -47,19 +49,23 @@ class _ResumeSessionScreenState extends State<ResumeSessionScreen> {
 
     try {
       BrandedLoadingOverlay.show(context, message: 'Unlocking wallet...');
+      final unlockPhone = authProvider.userPhone;
+      if (unlockPhone.isEmpty) {
+        throw Exception('No phone number found for this session. Please log in with another account.');
+      }
       await authProvider.signIn(
-        email: authProvider.userEmail,
+        phone: unlockPhone,
         password: _passwordController.text,
       );
+      BrandedLoadingOverlay.dismiss();
       if (mounted) {
-        BrandedLoadingOverlay.hide(context);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Welcome back!')),
         );
       }
     } catch (e) {
+      BrandedLoadingOverlay.dismiss();
       if (mounted) {
-        BrandedLoadingOverlay.hide(context);
         showDialog(
           context: context,
           builder: (context) => AlertDialog(
@@ -78,7 +84,14 @@ class _ResumeSessionScreenState extends State<ResumeSessionScreen> {
   }
 
   Widget _buildInitialsAvatar(String name, double size) {
-    final initials = name.trim().split(' ').map((e) => e[0]).take(2).join().toUpperCase();
+    final initials = name
+        .trim()
+        .split(' ')
+        .where((e) => e.isNotEmpty)
+        .map((e) => e[0])
+        .take(2)
+        .join()
+        .toUpperCase();
     return Container(
       width: size,
       height: size,
@@ -119,7 +132,9 @@ class _ResumeSessionScreenState extends State<ResumeSessionScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final String displayName = authProvider.userFullName;
-    final String displayEmail = authProvider.userEmail;
+    final String displayIdentifier = authProvider.userPhone.isNotEmpty
+        ? PhoneUtils.formatForDisplay(authProvider.userPhone)
+        : authProvider.userEmail;
     final String? avatar = authProvider.avatarUrl;
 
     return Scaffold(
@@ -136,7 +151,7 @@ class _ResumeSessionScreenState extends State<ResumeSessionScreen> {
                 children: [
                   // App branding / title
                   Text(
-                    'PAYLENS',
+                    'PAYLENZE',
                     style: textTheme.headlineMedium?.copyWith(
                       color: AppColors.primaryForest,
                       fontWeight: FontWeight.w900,
@@ -177,7 +192,7 @@ class _ResumeSessionScreenState extends State<ResumeSessionScreen> {
 
                   // Welcome greeting
                   Text(
-                    'Welcome back,',
+                    context.tr('welcome_back'),
                     style: textTheme.bodyLarge?.copyWith(
                       color: isDark ? Colors.white60 : AppColors.textGrey,
                     ),
@@ -193,7 +208,7 @@ class _ResumeSessionScreenState extends State<ResumeSessionScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    displayEmail,
+                    displayIdentifier,
                     style: textTheme.bodyMedium?.copyWith(
                       color: isDark ? Colors.white38 : AppColors.textLightGrey,
                     ),
@@ -205,7 +220,7 @@ class _ResumeSessionScreenState extends State<ResumeSessionScreen> {
                     controller: _passwordController,
                     obscureText: _obscurePassword,
                     decoration: InputDecoration(
-                      hintText: 'Enter password',
+                      hintText: context.tr('password_label'),
                       prefixIcon: const Icon(LucideIcons.lock, size: 20),
                       suffixIcon: IconButton(
                         icon: Icon(
@@ -285,13 +300,10 @@ class _ResumeSessionScreenState extends State<ResumeSessionScreen> {
                       try {
                         BrandedLoadingOverlay.show(context, message: 'Signing out...');
                         await authProvider.loginWithAnotherAccount();
-                        if (mounted) {
-                          BrandedLoadingOverlay.hide(context);
-                        }
-                      } catch (e) {
-                        if (mounted) {
-                          BrandedLoadingOverlay.hide(context);
-                        }
+                      } finally {
+                        // Dismiss using the overlay's own root dialog context so
+                        // it always closes even after AuthProvider swaps screens.
+                        BrandedLoadingOverlay.dismiss();
                       }
                     },
                     child: const Text(

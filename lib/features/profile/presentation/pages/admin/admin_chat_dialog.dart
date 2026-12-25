@@ -121,7 +121,7 @@ class _AdminChatDialogState extends State<AdminChatDialog> {
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      backgroundColor: isDark ? const Color(0xFF1E201E) : Colors.white,
+      backgroundColor: isDark ? const Color(0xFF161920) : Colors.white,
       child: Container(
         width: MediaQuery.of(context).size.width * 0.85,
         height: MediaQuery.of(context).size.height * 0.7,
@@ -206,7 +206,7 @@ class _AdminChatDialogState extends State<AdminChatDialog> {
                 const SizedBox(width: 8),
                 IconButton(
                   onPressed: _sendMessage,
-                  icon: const Icon(LucideIcons.sendHorizontal, color: AppColors.primaryForest),
+                  icon: Icon(LucideIcons.sendHorizontal, color: isDark ? const Color(0xFF3B8C6C) : AppColors.primaryForest),
                 ),
               ],
             ),

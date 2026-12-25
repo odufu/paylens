@@ -42,20 +42,40 @@ serve(async (req) => {
       });
     }
 
-    // 2. Parse request amount (in Naira) and optional callback_url
+    // 2. Parse and strictly validate amount (₦100 – ₦10,000,000) & callback URL
     const { amount, callback_url } = await req.json();
-    if (!amount || isNaN(amount) || amount <= 0) {
-      return new Response(JSON.stringify({ error: "A valid positive amount is required" }), {
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount < 100 || numericAmount > 10000000) {
+      return new Response(JSON.stringify({ error: "Amount must be between ₦100 and ₦10,000,000" }), {
         status: 400,
         headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
       });
     }
 
+    let safeCallback = "io.supabase.mspay://payment-callback";
+    if (typeof callback_url === "string") {
+      const trimmedCb = callback_url.trim();
+      if (trimmedCb.startsWith("io.supabase.mspay://") || trimmedCb.startsWith("https://")) {
+        safeCallback = trimmedCb;
+      }
+    }
+
     // Paystack requires amount in Kobo (Naira * 100)
-    const amountInKobo = Math.round(amount * 100);
+    const amountInKobo = Math.round(numericAmount * 100);
+
+    // Resolve customer email (supports phone-only users without email)
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("email, phone")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    const rawPhone = (profile?.phone || user.phone || "").trim();
+    const fallbackId = (rawPhone || user.id).replace(/\D/g, "") || user.id;
+    const customerEmail = (profile?.email || user.email || "").trim() || `${fallbackId}@users.paylenze.com`;
 
     // 3. Request transaction initialization from Paystack
-    console.log(`Initializing payment of ${amount} NGN for ${user.email}`);
+    console.log(`Initializing payment of ${amount} NGN for ${customerEmail}`);
     const paystackResponse = await fetch("https://api.paystack.co/transaction/initialize", {
       method: "POST",
       headers: {
@@ -63,12 +83,13 @@ serve(async (req) => {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        email: user.email,
+        email: customerEmail,
         amount: amountInKobo,
         metadata: {
           user_id: user.id,
+          phone: rawPhone,
         },
-        callback_url: callback_url || "io.supabase.mspay://payment-callback",
+        callback_url: safeCallback,
       }),
     });
 

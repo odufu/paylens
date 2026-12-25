@@ -2,7 +2,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:mspay/features/chatbot/data/models/chat_message_model.dart';
 
 abstract class ChatRemoteDataSource {
-  Future<String> generateReply(String message, List<ChatMessageModel> history);
+  Future<String> generateReply(
+    String message,
+    List<ChatMessageModel> history, {
+    String language = 'en',
+  });
 }
 
 class ChatRemoteDataSourceImpl implements ChatRemoteDataSource {
@@ -11,7 +15,11 @@ class ChatRemoteDataSourceImpl implements ChatRemoteDataSource {
   ChatRemoteDataSourceImpl(this._supabaseClient);
 
   @override
-  Future<String> generateReply(String message, List<ChatMessageModel> history) async {
+  Future<String> generateReply(
+    String message,
+    List<ChatMessageModel> history, {
+    String language = 'en',
+  }) async {
     final historyJson = history.map((msg) {
       return {
         'role': msg.isUser ? 'user' : 'model',
@@ -24,6 +32,7 @@ class ChatRemoteDataSourceImpl implements ChatRemoteDataSource {
       body: {
         'message': message,
         'history': historyJson,
+        'language': language,
       },
     );
 

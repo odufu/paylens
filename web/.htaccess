@@ -1,0 +1,42 @@
+# Force HTTPS
+RewriteEngine On
+RewriteCond %{HTTPS} !=on
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+# Correct MIME types for Flutter Wasm & Android APK
+AddType application/wasm .wasm
+AddType application/javascript .mjs
+AddType application/vnd.android.package-archive .apk
+
+# Multi-threaded Wasm (Skwasm) headers.
+# NOTE: If Supabase Storage avatars or external images ever get blocked with
+# ERR_BLOCKED_BY_RESPONSE.NotSameOrigin, remove the two Cross-Origin-* lines below.
+<IfModule mod_headers.c>
+  Header set Cross-Origin-Opener-Policy "same-origin"
+  Header set Cross-Origin-Embedder-Policy "credentialless"
+  Header set X-Content-Type-Options "nosniff"
+  Header set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# Never cache entry points (ensures users always receive new deploys)
+<FilesMatch "^(index\.html|flutter_bootstrap\.js|flutter_service_worker\.js|manifest\.json|version\.json)$">
+  <IfModule mod_headers.c>
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+  </IfModule>
+</FilesMatch>
+
+# Long-cache static assets & wasm
+<FilesMatch "\.(wasm|js|mjs|css|png|jpg|jpeg|svg|webp|woff2|ttf|otf)$">
+  <IfModule mod_headers.c>
+    Header set Cache-Control "public, max-age=2592000"
+  </IfModule>
+</FilesMatch>
+
+# Block access to hidden files (except .well-known for SSL renewals)
+RewriteCond %{REQUEST_URI} !^/\.well-known/
+RewriteRule (^\.|/\.) - [F]
+
+# SPA fallback routing (skip real files and folders)
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ /index.html [L]
