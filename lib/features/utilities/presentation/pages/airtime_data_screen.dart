@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
@@ -56,6 +57,10 @@ class _AirtimeDataScreenState extends State<AirtimeDataScreen> {
   bool _isLoadingPackages = false;
   bool _isLiveCatalog = false;
   bool _useCashback = false;
+  String? _lastAutoOpenedPhone;
+  bool _pendingAutoOpenPicker = false;
+  bool _isPickerOpen = false;
+  Timer? _autoOpenTimer;
 
   List<String> _recentNumbers = [];
   List<Map<String, dynamic>> _packages = [];
@@ -154,7 +159,10 @@ class _AirtimeDataScreenState extends State<AirtimeDataScreen> {
           .toString();
     }
     if (widget.initialPhone != null && widget.initialPhone!.trim().isNotEmpty) {
-      _phoneController.text = widget.initialPhone!.trim();
+      final cleaned = widget.initialPhone!.trim();
+      _phoneController.text = cleaned;
+      // Avoid ambushing users with a modal when arriving via pre-filled deep link.
+      _lastAutoOpenedPhone = NetworkPrefixUtils.toLocalNumber(cleaned);
     }
     if (!_isDataTab && widget.initialAmount != null && widget.initialAmount! > 0) {
       _amountController.text = widget.initialAmount! == widget.initialAmount!.roundToDouble()
@@ -177,6 +185,7 @@ class _AirtimeDataScreenState extends State<AirtimeDataScreen> {
 
   @override
   void dispose() {
+    _autoOpenTimer?.cancel();
     _phoneController.removeListener(_onPhoneChanged);
     _phoneController.dispose();
     _amountController.removeListener(_onAmountChanged);
@@ -269,41 +278,90 @@ class _AirtimeDataScreenState extends State<AirtimeDataScreen> {
     } finally {
       if (mounted && targetProvider == _selectedProvider) {
         setState(() => _isLoadingPackages = false);
+        if (_pendingAutoOpenPicker && _isDataTab && !_isPickerOpen) {
+          _pendingAutoOpenPicker = false;
+          _autoOpenTimer?.cancel();
+          _autoOpenTimer = Timer(const Duration(milliseconds: 220), () {
+            if (mounted && _isDataTab && !_isPickerOpen) {
+              _openPackagePicker();
+            }
+          });
+        }
       }
     }
   }
 
   Future<void> _openPackagePicker() async {
+    if (_isPickerOpen) return;
     if (_packages.isEmpty && !_isLoadingPackages) {
       await _fetchPackages();
     }
     if (!mounted || _packages.isEmpty) return;
-    final picked = await PackagePickerSheet.show(
-      context,
-      title: '$_selectedProvider Data Packages',
-      packages: _packages,
-      selectedCode: _selectedPackage?['code']?.toString(),
-    );
-    if (picked != null && mounted) {
-      setState(() => _selectedPackage = picked);
+    FocusScope.of(context).unfocus();
+    _isPickerOpen = true;
+    try {
+      final picked = await PackagePickerSheet.show(
+        context,
+        title: '$_selectedProvider Data Packages',
+        packages: _packages,
+        selectedCode: _selectedPackage?['code']?.toString(),
+      );
+      if (picked != null && mounted) {
+        setState(() => _selectedPackage = picked);
+      }
+    } finally {
+      _isPickerOpen = false;
     }
   }
 
   void _onPhoneChanged() {
-    if (_selectedProvider.toLowerCase() == 'smile') return;
     final local = NetworkPrefixUtils.toLocalNumber(_phoneController.text.trim());
-    if (local.length < 4) return;
-    final detectedCode = NetworkPrefixUtils.detectNetworkCode(local);
-    if (detectedCode == null) return;
-    final match = _providers.where((p) => p['code'] == detectedCode).firstOrNull;
-    if (match == null) return;
-    final detectedName = match['name'].toString();
-    if (detectedName != _selectedProvider) {
-      setState(() => _selectedProvider = detectedName);
-      if (_isDataTab) {
-        _fetchPackages();
+    bool providerChanged = false;
+
+    if (_selectedProvider.toLowerCase() != 'smile' && local.length >= 4) {
+      final detectedCode = NetworkPrefixUtils.detectNetworkCode(local);
+      if (detectedCode != null) {
+        final match = _providers.where((p) => p['code'] == detectedCode).firstOrNull;
+        if (match != null) {
+          final detectedName = match['name'].toString();
+          if (detectedName != _selectedProvider) {
+            providerChanged = true;
+            setState(() => _selectedProvider = detectedName);
+            if (_isDataTab) {
+              _fetchPackages();
+            }
+          }
+        }
       }
     }
+
+    if (!_isDataTab) return;
+
+    final isComplete = RegExp(r'^0\d{10}$').hasMatch(local);
+    if (!isComplete) {
+      _autoOpenTimer?.cancel();
+      _pendingAutoOpenPicker = false;
+      if (local.length < 11) {
+        _lastAutoOpenedPhone = null;
+      }
+      return;
+    }
+
+    if (_lastAutoOpenedPhone == local || _isPickerOpen) return;
+    _lastAutoOpenedPhone = local;
+    FocusScope.of(context).unfocus();
+
+    if (providerChanged || _isLoadingPackages) {
+      _pendingAutoOpenPicker = true;
+      return;
+    }
+
+    _autoOpenTimer?.cancel();
+    _autoOpenTimer = Timer(const Duration(milliseconds: 280), () {
+      if (mounted && _isDataTab && !_isPickerOpen) {
+        _openPackagePicker();
+      }
+    });
   }
 
   Future<void> _loadRecentNumbers() async {
@@ -573,7 +631,7 @@ class _AirtimeDataScreenState extends State<AirtimeDataScreen> {
         return;
       }
 
-      // 3) Definite failure (no wallet debit)
+      // 3) Definite failure (no wallet debit; skip duplicate UI row when server auto-reversed)
       final errorMsg = purchaseResult.error ?? 'Transaction failed. Please try again.';
       final ticketId = await walletProvider.logFailedTransaction(
         amount: amount,
@@ -583,6 +641,10 @@ class _AirtimeDataScreenState extends State<AirtimeDataScreen> {
         gateway: activeGatewayName,
         errorReason: errorMsg,
         vendorReference: purchaseResult.transactionId,
+        skipTransactionInsert: purchaseResult.autoRefunded ||
+            purchaseResult.serverDebited ||
+            (purchaseResult.responseCode?.startsWith('HTTP_') == true),
+        existingTransactionId: purchaseResult.dbTransactionId,
       );
 
       if (!mounted) return;

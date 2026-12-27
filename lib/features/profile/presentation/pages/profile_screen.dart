@@ -2,19 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:mspay/core/constants/app_colors.dart';
 import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/core/presentation/widgets/coachmark_modal.dart';
 import 'package:mspay/core/presentation/widgets/language_picker_sheet.dart';
+import 'package:mspay/core/utils/currency_formatter.dart';
 import 'package:mspay/core/utils/phone_utils.dart';
 import 'package:mspay/features/auth/presentation/state/auth_provider.dart';
 import 'package:mspay/features/wallet/presentation/state/wallet_provider.dart';
+import 'package:mspay/features/wallet/presentation/widgets/bonus_guide_sheet.dart';
 import 'package:mspay/core/theme/theme_provider.dart';
 import 'package:mspay/features/chatbot/presentation/pages/chatbot_screen.dart';
 import 'package:mspay/features/chatbot/presentation/pages/support_tickets_screen.dart';
 import 'package:mspay/features/profile/presentation/pages/account_settings_screen.dart';
 import 'package:mspay/features/profile/presentation/pages/admin_console_screen.dart';
 import 'package:mspay/features/profile/presentation/pages/support_console_screen.dart';
+import 'package:mspay/features/company/presentation/pages/company_auth_screen.dart';
+import 'package:mspay/features/company/presentation/pages/company_console_screen.dart';
+import 'package:mspay/features/company/presentation/state/company_provider.dart';
 import 'package:mspay/features/dashboard/presentation/pages/main_navigation_holder.dart';
 import 'package:mspay/features/auth/presentation/pages/kyc_verification_screen.dart';
 
@@ -100,6 +106,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _isUploadingImage = false;
         });
       }
+    }
+  }
+
+  Future<void> _shareReferral(BuildContext context, WalletProvider wp) async {
+    final code = wp.referralCode.isNotEmpty
+        ? wp.referralCode
+        : context.trRead('bonus_pending_code');
+    final link = wp.referralLink.isNotEmpty
+        ? wp.referralLink
+        : 'https://paylenze.com';
+    final shareText = context.trRead(
+      'bonus_share_text',
+      {'link': link, 'code': code},
+    );
+    try {
+      await Share.share(shareText);
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.trRead('bonus_share_err'))),
+      );
     }
   }
 
@@ -425,6 +452,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16.0),
               child: Card(
+                clipBehavior: Clip.antiAlias,
                 elevation: 2,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 color: Theme.of(context).cardColor,
@@ -432,6 +460,57 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   children: [
+                    ListTile(
+                      tileColor: AppColors.primaryForest.withValues(alpha: isDark ? 0.24 : 0.06),
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+                      ),
+                      leading: Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: isDark ? AppColors.accentLime : AppColors.primaryForest,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          LucideIcons.share2,
+                          size: 18,
+                          color: isDark ? const Color(0xFF042619) : AppColors.accentLime,
+                        ),
+                      ),
+                      title: Text(
+                        context.tr('profile_share_ref_title'),
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: Text(
+                        context.tr('profile_share_ref_sub', {
+                          'bonus': CurrencyFormatter.format(walletProvider.referralBonusAmount)
+                              .replaceAll('.00', ''),
+                          'pct': walletProvider.referralFundingPct.toString(),
+                        }),
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: context.tr('bonus_invite_tooltip'),
+                            icon: Icon(
+                              LucideIcons.gift,
+                              size: 18,
+                              color: isDark ? AppColors.accentLime : AppColors.primaryForest,
+                            ),
+                            onPressed: () => BonusGuideSheet.show(context),
+                          ),
+                          Icon(
+                            LucideIcons.share2,
+                            size: 18,
+                            color: isDark ? AppColors.accentLime : AppColors.primaryForest,
+                          ),
+                        ],
+                      ),
+                      onTap: () => _shareReferral(context, walletProvider),
+                    ),
+                    const Divider(height: 1),
                     ListTile(
                       leading: Icon(LucideIcons.globe, color: Theme.of(context).colorScheme.primary),
                       title: Text(context.tr('language')),
@@ -538,6 +617,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           MaterialPageRoute(builder: (_) => const SupportTicketsScreen()),
                         );
                       },
+                    ),
+                    const Divider(height: 1),
+                    Consumer<CompanyProvider>(
+                      builder: (_, comp, _) => ListTile(
+                        leading: Icon(LucideIcons.building2, color: Theme.of(context).colorScheme.primary),
+                        title: Text(comp.hasOrganization ? 'Company Console' : 'Register Company Account'),
+                        subtitle: Text(
+                          comp.hasOrganization
+                              ? '${comp.organization!.companyName} • Beneficiaries & Bulk'
+                              : 'Track org bills, save CSV lists & electric meters',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () {
+                          if (comp.hasOrganization) {
+                            comp.setPreferPersonalApp(false);
+                            Navigator.of(context).push(
+                              MaterialPageRoute(builder: (_) => const CompanyConsoleScreen()),
+                            );
+                          } else {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const CompanyAuthScreen(
+                                  initialTab: 1,
+                                  registerOnlyForCurrentUser: true,
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                      ),
                     ),
                     if (widget.isEmbeddedInAdmin) ...[
                       const Divider(height: 1),

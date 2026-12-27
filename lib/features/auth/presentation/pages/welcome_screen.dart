@@ -1,15 +1,40 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:mspay/core/constants/app_colors.dart';
 import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/core/presentation/widgets/branded_spinner.dart';
 import 'package:mspay/features/auth/presentation/pages/sign_in_screen.dart';
 import 'package:mspay/features/auth/presentation/pages/sign_up_screen.dart';
+import 'package:mspay/features/company/presentation/pages/company_auth_screen.dart';
 import 'package:mspay/core/utils/security_utils.dart';
 
-class WelcomeScreen extends StatelessWidget {
+class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key});
+
+  @override
+  State<WelcomeScreen> createState() => _WelcomeScreenState();
+}
+
+class _WelcomeScreenState extends State<WelcomeScreen> {
+  String? _invitedRefCode;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkInviteCode();
+  }
+
+  Future<void> _checkInviteCode() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = (prefs.getString('pending_referral_code') ?? '').trim().toUpperCase();
+      if (saved.isNotEmpty && mounted) {
+        setState(() => _invitedRefCode = saved);
+      }
+    } catch (_) {}
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -137,7 +162,35 @@ class WelcomeScreen extends StatelessWidget {
                           fontSize: 14,
                         ),
                       ),
-                      const SizedBox(height: 48),
+                      if (_invitedRefCode != null) ...[
+                        const SizedBox(height: 18),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                          decoration: BoxDecoration(
+                            color: AppColors.accentLime.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppColors.accentLime.withValues(alpha: 0.55)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.card_giftcard_rounded, color: AppColors.accentLime, size: 22),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  context.tr('welcome_invited_banner', {'code': _invitedRefCode!}),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.32,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 40),
 
                       // Action Buttons
                       SizedBox(
@@ -191,6 +244,49 @@ class WelcomeScreen extends StatelessWidget {
                               fontWeight: FontWeight.bold,
                               fontSize: 16,
                             ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      InkWell(
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const CompanyAuthScreen(),
+                            ),
+                          );
+                        },
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: AppColors.accentLime.withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.business_rounded, color: AppColors.accentLime, size: 19),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  context.tr('business_cta'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: AppColors.accentLime,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              const Icon(Icons.arrow_forward_rounded, color: AppColors.accentLime, size: 16),
+                            ],
                           ),
                         ),
                       ),

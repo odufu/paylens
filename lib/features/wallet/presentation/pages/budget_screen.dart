@@ -220,6 +220,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
       amount: spendAmount,
       providerName: budget.providerName,
       variationCode: budget.variationCode,
+      budgetId: budget.id,
     );
 
     if (context.mounted) {

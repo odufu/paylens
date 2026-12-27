@@ -268,7 +268,11 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                                 ),
                               ),
                               const SizedBox(width: 6),
-                              Icon(LucideIcons.history, size: 14, color: AppColors.primaryForest),
+                              Icon(
+                                LucideIcons.history,
+                                size: 14,
+                                color: isDark ? AppColors.accentLime : AppColors.primaryForest,
+                              ),
                             ],
                           ),
                           const SizedBox(height: 8),
@@ -288,7 +292,11 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                   color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFFEF8EC),
                   child: Row(
                     children: [
-                      const Icon(LucideIcons.receipt, size: 16, color: AppColors.primaryForest),
+                      Icon(
+                        LucideIcons.receipt,
+                        size: 16,
+                        color: isDark ? AppColors.accentLime : AppColors.primaryForest,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -327,10 +335,10 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                       CircleAvatar(
                         radius: 14,
                         backgroundColor: isDark ? Colors.white12 : Colors.grey.shade200,
-                        child: const Icon(
+                        child: Icon(
                           LucideIcons.headphones,
                           size: 14,
-                          color: AppColors.primaryForest,
+                          color: isDark ? AppColors.accentLime : AppColors.primaryForest,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -395,7 +403,10 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(24),
-                              borderSide: const BorderSide(color: AppColors.primaryForest, width: 1.5),
+                              borderSide: BorderSide(
+                                color: isDark ? AppColors.accentLime : AppColors.primaryForest,
+                                width: 1.5,
+                              ),
                             ),
                           ),
                         ),

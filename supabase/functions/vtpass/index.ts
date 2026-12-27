@@ -426,6 +426,25 @@ function parseOrderOutcome(
     };
   }
 
+  // IIS/upstream HTTP 503 with empty status/orderid ("The service is unavailable.")
+  // means ClubKonnect never accepted the order -> safe zero-debit failure.
+  if (
+    httpStatus === 503 &&
+    !rawStatus &&
+    !data?.orderid &&
+    !data?.OrderID &&
+    remark.toLowerCase().includes("service is unavailable")
+  ) {
+    return {
+      outcome: "failed",
+      code: "SERVICE_UNAVAILABLE",
+      description: "Provider is temporarily unavailable. Your wallet was not charged — please try again shortly.",
+      orderId: "",
+      token: null,
+      carddetails: null,
+    };
+  }
+
   if (
     data?.outcome === "UNKNOWN" ||
     rawStatus === "REQUEST_OUTCOME_PENDING_REVIEW" ||
@@ -478,11 +497,71 @@ function parseOrderOutcome(
   };
 }
 
+async function queryCkLegacy(rt: CkRuntime, param: "OrderID" | "RequestID", reference: string) {
+  const params = new URLSearchParams({
+    UserID: rt.userId,
+    APIKey: rt.apiKey,
+    [param]: reference.trim(),
+  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const legRes = await fetch(`https://www.nellobytesystems.com/APIQueryV1.asp?${params.toString()}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    });
+    const legText = await legRes.text();
+    let legParsed: any = {};
+    if (legText) {
+      try {
+        legParsed = JSON.parse(legText);
+      } catch {
+        legParsed = { raw_error: legText.slice(0, 180) };
+      }
+    }
+    return {
+      ok: legRes.ok,
+      status: legRes.status,
+      data: legParsed,
+      requestRef: legRes.headers.get("x-request-reference"),
+      timedOut: false,
+    };
+  } catch (err: any) {
+    const timedOut = err?.name === "AbortError";
+    return {
+      ok: false,
+      status: timedOut ? 504 : 503,
+      data: { status: timedOut ? "TIMEOUT" : "NETWORK_ERROR", message: timedOut ? "Provider query timed out" : "Unable to reach provider" },
+      requestRef: null,
+      timedOut,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function queryCkOrder(rt: CkRuntime, reference: string) {
-  const safeRef = encodeURIComponent(reference.trim());
+  const cleanRef = reference.trim();
+  const safeRef = encodeURIComponent(cleanRef);
+  const isNotFound = (r: { status: number; data: any }) =>
+    r.status === 404 || String(r.data?.status ?? r.data?.orderstatus ?? "").toUpperCase() === "ORDER_NOT_FOUND";
+  const isUnauthorizedHtml = (r: { status: number; data: any }) =>
+    r.status === 401 && String(r.data?.raw_error ?? "").toLowerCase().includes("access is denied");
+
   let res = await ckFetch(rt, `/orders?OrderID=${safeRef}`, { method: "GET", timeoutMs: 6500 });
-  if (res.status === 404) {
-    res = await ckFetch(rt, `/orders?RequestID=${safeRef}`, { method: "GET", timeoutMs: 6500 });
+  if (isNotFound(res)) {
+    const byReq = await ckFetch(rt, `/orders?RequestID=${safeRef}`, { method: "GET", timeoutMs: 6500 });
+    if (!isNotFound(byReq) || byReq.ok) res = byReq;
+  }
+
+  // Fallback to legacy APIQueryV1.asp on live when REST v1 returns IIS 401 HTML or ORDER_NOT_FOUND
+  if (rt.environment === "live" && (isUnauthorizedHtml(res) || isNotFound(res))) {
+    const legOrder = await queryCkLegacy(rt, "OrderID", cleanRef);
+    if (!isNotFound(legOrder) && legOrder.data?.status) return legOrder;
+    const legReq = await queryCkLegacy(rt, "RequestID", cleanRef);
+    if (!isNotFound(legReq) && legReq.data?.status) return legReq;
+    if (isUnauthorizedHtml(res)) return legOrder;
   }
   return res;
 }
@@ -1390,14 +1469,223 @@ serve(async (req) => {
       const phone = cleanStringField(body.phone) || billersCode;
       const variationCode = cleanStringField(body.variation_code);
       const amount = formatAmount(body.amount);
+      const activeProviderCode = useVtpass ? "vtpass" : "clubkonnect";
+      const activeProviderLabel = useVtpass ? "VTPass" : "ClubKonnect";
+
+      // Authoritative requestId generated/sanitized BEFORE pre-vend debit
+      const requestId = useVtpass
+        ? ensureVtpassRequestId(body.request_id)
+        : sanitizeRequestId(body.request_id);
+
+      // Classify service for server-side price lookup & atomic wallet debit
+      const classifyPayService = (sid: string): {
+        serviceType: string;
+        serviceId: string;
+        isVariable: boolean;
+        displayTitle: string;
+      } => {
+        if (sid.includes("smile")) {
+          return { serviceType: "Smile", serviceId: "smile-direct", isVariable: false, displayTitle: "Smile Data" };
+        }
+        if (sid.includes("dstv") || sid.includes("gotv") || sid.includes("startimes")) {
+          const id = sid.includes("gotv") ? "gotv" : (sid.includes("startimes") ? "startimes" : "dstv");
+          return { serviceType: "Cable TV", serviceId: id, isVariable: false, displayTitle: `${id.toUpperCase()} Subscription` };
+        }
+        if (sid.includes("waec")) {
+          return { serviceType: "WAEC", serviceId: "waec", isVariable: false, displayTitle: "WAEC e-PIN" };
+        }
+        if (sid.includes("jamb")) {
+          return { serviceType: "JAMB", serviceId: "jamb", isVariable: false, displayTitle: "JAMB e-PIN" };
+        }
+        if (sid.includes("electric")) {
+          return { serviceType: "Electricity", serviceId: sid, isVariable: true, displayTitle: "Electricity Bill" };
+        }
+        if (isBettingService(sid)) {
+          return { serviceType: "Betting", serviceId: sid, isVariable: true, displayTitle: "Betting Funding" };
+        }
+        if (sid.includes("data") || sid.includes("direct") || sid.includes("sme")) {
+          const net = extractNetworkKey(sid);
+          return { serviceType: "Data", serviceId: net, isVariable: false, displayTitle: `${net.toUpperCase()} Data` };
+        }
+        const net = extractNetworkKey(sid);
+        return { serviceType: "Airtime", serviceId: net, isVariable: true, displayTitle: `${net.toUpperCase()} Airtime` };
+      };
+
+      const svcMeta = classifyPayService(rawServiceID);
+      let serverDebitTxId: string | null = null;
+      let authoritativeBaseCost = 0;
+      let authoritativeTotalAmount = 0;
+
+      // CRITICAL SECURITY FIX: Every user-initiated (non-service-role) vend MUST verify price
+      // and debit wallet/budget atomically server-side BEFORE dispatching to ClubKonnect/VTPass.
+      if (!isServiceRole) {
+        let baseCost = 0;
+        const quantityNum = Math.max(1, Math.min(100, Math.floor(Number(body.quantity) || 1)));
+        if (svcMeta.isVariable) {
+          const parsedAmt = Number(amount);
+          const minAmt = svcMeta.serviceType === "Electricity" ? 1000 : (svcMeta.serviceType === "Betting" ? 100 : 50);
+          if (!Number.isFinite(parsedAmt) || parsedAmt < minAmt || parsedAmt > 500000) {
+            return jsonResp({
+              code: "011",
+              response_description: `Amount must be between ₦${minAmt} and ₦500,000 for ${svcMeta.serviceType}.`,
+              content: { transactions: { status: "failed" } },
+            }, 400);
+          }
+          baseCost = Math.round(parsedAmt * 100) / 100;
+        } else {
+          if (!variationCode) {
+            return jsonResp({
+              code: "011",
+              response_description: "A valid package variation_code is required.",
+              content: { transactions: { status: "failed" } },
+            }, 400);
+          }
+          const { data: pkgRow } = await adminSupabase
+            .from("provider_packages_cache")
+            .select("base_amount, package_name")
+            .eq("provider_code", activeProviderCode)
+            .ilike("service_type", svcMeta.serviceType)
+            .eq("service_id", svcMeta.serviceId)
+            .eq("package_code", variationCode)
+            .maybeSingle();
+
+          const cachedBase = Number(pkgRow?.base_amount);
+          if (!Number.isFinite(cachedBase) || cachedBase <= 0) {
+            return jsonResp({
+              code: "011",
+              response_description: "Selected package price could not be verified. Please refresh plans and try again.",
+              content: { transactions: { status: "failed" } },
+            }, 400);
+          }
+          baseCost = Math.round(cachedBase * quantityNum * 100) / 100;
+        }
+
+        // Compute authoritative markup from active package_pricing_rules
+        const { data: ruleRows } = await adminSupabase
+          .from("package_pricing_rules")
+          .select("provider_code, service_id, package_code, markup_type, markup_value")
+          .eq("is_active", true)
+          .ilike("service_type", svcMeta.serviceType);
+
+        let bestRule: any = null;
+        let bestScore = -1;
+        for (const r of (Array.isArray(ruleRows) ? ruleRows : [])) {
+          const rp = String(r.provider_code ?? "*").toLowerCase();
+          const rs = String(r.service_id ?? "*").toLowerCase();
+          const rk = String(r.package_code ?? "*").trim();
+          if (rp !== "*" && rp !== activeProviderCode) continue;
+          if (rs !== "*" && rs !== svcMeta.serviceId.toLowerCase()) continue;
+          if (rk !== "*" && rk !== (variationCode || "*")) continue;
+          const score = (rp === activeProviderCode ? 4 : 0) +
+            (rs === svcMeta.serviceId.toLowerCase() && rs !== "*" ? 2 : 0) +
+            (rk === variationCode && rk !== "*" ? 1 : 0);
+          if (score > bestScore) {
+            bestScore = score;
+            bestRule = r;
+          }
+        }
+        let markupAmt = 0;
+        if (bestRule) {
+          const mv = Number(bestRule.markup_value) || 0;
+          if (mv > 0) {
+            markupAmt = bestRule.markup_type === "percentage"
+              ? Math.round(baseCost * mv) / 100
+              : Math.round(mv * quantityNum * 100) / 100;
+          }
+        }
+        authoritativeBaseCost = baseCost;
+        authoritativeTotalAmount = Math.round((baseCost + markupAmt) * 100) / 100;
+
+        const budgetId = cleanStringField(body.budget_id);
+        const cashbackReq = Math.max(0, Number(body.cashback_applied) || 0);
+        const billDetails = `${billersCode || phone}${variationCode ? ` • ${variationCode}` : ""}`;
+
+        const debitRpc = budgetId
+          ? await adminSupabase.rpc("server_debit_budget_for_bill", {
+            p_user_id: targetUserId,
+            p_budget_id: budgetId,
+            p_amount: authoritativeTotalAmount,
+            p_base_amount: authoritativeBaseCost,
+            p_service_name: svcMeta.displayTitle,
+            p_bill_details: `Budget Vending: ${billDetails}`,
+            p_gateway: activeProviderLabel,
+            p_reference: requestId,
+          })
+          : await adminSupabase.rpc("server_debit_and_log_bill", {
+            p_user_id: targetUserId,
+            p_amount: authoritativeTotalAmount,
+            p_base_amount: authoritativeBaseCost,
+            p_service_name: svcMeta.displayTitle,
+            p_bill_details: billDetails,
+            p_gateway: activeProviderLabel,
+            p_reference: requestId,
+            p_cashback_applied: cashbackReq,
+            p_service_type: svcMeta.serviceType,
+            p_provider_name: svcMeta.serviceId,
+            p_package_code: variationCode || null,
+          });
+
+        if (debitRpc.error || debitRpc.data?.success !== true) {
+          const msg = debitRpc.data?.message || debitRpc.error?.message || "Insufficient balance to complete this purchase.";
+          return jsonResp({
+            code: "018",
+            response_description: msg,
+            content: { transactions: { status: "failed" } },
+          }, 400);
+        }
+        serverDebitTxId = String(debitRpc.data?.transaction_id ?? "");
+      }
+
+      const budgetIdForDebit = cleanStringField(body.budget_id) || null;
+      const finalizeOrRefundServerDebit = async (
+        parsed: { outcome: "delivered" | "pending" | "failed"; description: string; orderId: string; token: string | null },
+      ): Promise<{ cashbackEarned: number; autoRefunded: boolean }> => {
+        if (!serverDebitTxId) return { cashbackEarned: 0, autoRefunded: false };
+        try {
+          if (parsed.outcome === "delivered") {
+            const fin = await adminSupabase.rpc("server_finalize_bill", {
+              p_transaction_id: serverDebitTxId,
+              p_vendor_reference: parsed.orderId || requestId,
+              p_gateway: activeProviderLabel,
+              p_service_type: svcMeta.serviceType,
+              p_provider_name: svcMeta.serviceId,
+              p_package_code: variationCode || null,
+              p_base_amount: authoritativeBaseCost,
+              p_token: parsed.token,
+            });
+            return { cashbackEarned: Number(fin.data?.cashback_earned ?? 0) || 0, autoRefunded: false };
+          }
+          if (parsed.outcome === "failed") {
+            await adminSupabase.rpc("server_refund_failed_bill", {
+              p_transaction_id: serverDebitTxId,
+              p_reason: parsed.description,
+              p_budget_id: budgetIdForDebit,
+            });
+            return { cashbackEarned: 0, autoRefunded: true };
+          }
+          // Pending: store provider orderId in vendor_reference so requery & legacy idempotency match
+          if (parsed.orderId && parsed.orderId !== requestId) {
+            await adminSupabase
+              .from("transactions")
+              .update({ vendor_reference: parsed.orderId })
+              .eq("id", serverDebitTxId);
+          }
+          return { cashbackEarned: 0, autoRefunded: false };
+        } catch (err) {
+          console.error("Post-vend ledger finalize/refund error:", err);
+          return { cashbackEarned: 0, autoRefunded: false };
+        }
+      };
 
       // Route to VTPass when admin toggles VTPass as active primary vending gateway
       if (useVtpass) {
         const credErr = ensureVtpCreds("POST");
-        if (credErr) return credErr;
+        if (credErr) {
+          await finalizeOrRefundServerDebit({ outcome: "failed", description: "VTPass credentials unavailable.", orderId: "", token: null });
+          return credErr;
+        }
 
         const vtpServiceId = normalizeVtpassServiceId(rawServiceID);
-        const requestId = ensureVtpassRequestId(body.request_id);
         const vtpBody: Record<string, unknown> = {
           request_id: requestId,
           serviceID: vtpServiceId,
@@ -1420,15 +1708,20 @@ serve(async (req) => {
         console.log(`Submitting VTPass order: serviceID=${vtpServiceId}, env=${vtpRt.environment}, requestId=${requestId}`);
         const vtpRes = await vtpassFetch(vtpRt, "/pay", { method: "POST", body: vtpBody, timeoutMs: 25000 });
         const parsed = parseVtpassOrderOutcome(vtpRes.ok, vtpRes.status, vtpRes.data, requestId);
+        const post = await finalizeOrRefundServerDebit(parsed);
 
         return jsonResp({
           code: parsed.code,
           response_description: parsed.description,
+          server_debited: Boolean(serverDebitTxId),
+          auto_refunded: post.autoRefunded,
+          cashback_earned: post.cashbackEarned,
           content: {
             transactions: {
               status: parsed.outcome,
               transactionId: parsed.orderId,
               requestId,
+              dbTransactionId: serverDebitTxId,
               provider: "vtpass",
               carddetails: parsed.carddetails,
               token: parsed.token,
@@ -1439,9 +1732,11 @@ serve(async (req) => {
 
       // Default / Primary: ClubKonnect REST API v1
       const credErr = ensureCkCreds();
-      if (credErr) return credErr;
+      if (credErr) {
+        await finalizeOrRefundServerDebit({ outcome: "failed", description: "ClubKonnect credentials unavailable.", orderId: "", token: null });
+        return credErr;
+      }
 
-      const requestId = sanitizeRequestId(body.request_id);
       const memo = cleanStringField(body.memo);
       let orderPath = "";
       let orderBody: Record<string, string> = {};
@@ -1563,13 +1858,17 @@ serve(async (req) => {
 
       if (memo) orderBody.Memo = memo.slice(0, 200);
 
-      console.log(`Submitting ClubKonnect REST v1 order: path=${orderPath}, env=${ckRt.environment}, requestId=${requestId}`);
-      let ckRes = await ckFetch(ckRt, orderPath, { method: "POST", body: orderBody, timeoutMs: REQUEST_TIMEOUT_MS });
-      console.log(`ClubKonnect order result: http=${ckRes.status}, status=${ckRes.data?.status ?? ""}, orderid=${ckRes.data?.orderid ?? ""}, msg=${String(ckRes.data?.message ?? ckRes.data?.error ?? ckRes.data?.raw_error ?? "").slice(0, 140)}, reqRef=${ckRes.requestRef ?? ""}`);
+      const skipCkV1Databundle = orderPath === "/orders/databundle" && ckRt.environment === "live";
+      console.log(`Submitting ClubKonnect order: path=${orderPath}, env=${ckRt.environment}, requestId=${requestId}, legacyDirect=${skipCkV1Databundle}`);
+      let ckRes: { ok: boolean; status: number; data: any; requestRef: string | null; timedOut: boolean } = skipCkV1Databundle
+        ? { ok: false, status: 401, data: { raw_error: "Access is Denied." }, requestRef: null, timedOut: false }
+        : await ckFetch(ckRt, orderPath, { method: "POST", body: orderBody, timeoutMs: REQUEST_TIMEOUT_MS });
+      if (!skipCkV1Databundle) {
+        console.log(`ClubKonnect order result: http=${ckRes.status}, status=${ckRes.data?.status ?? ""}, orderid=${ckRes.data?.orderid ?? ""}, msg=${String(ckRes.data?.message ?? ckRes.data?.error ?? ckRes.data?.raw_error ?? "").slice(0, 140)}, reqRef=${ckRes.requestRef ?? ""}`);
+      }
 
-      // Fallback: api.nellobytesystems.com/v1/orders/databundle currently returns IIS 401 HTML
-      // ("Access is Denied.") even for empty payloads while www.nellobytesystems.com/APIDatabundleV1.asp
-      // is live and accepts the exact same UserID/APIKey. Try REST v1 first; fall back automatically.
+      // Live api.nellobytesystems.com/v1/orders/databundle currently returns IIS 401 HTML
+      // ("Access is Denied."), so go straight to official APIDatabundleV1.asp (saving ~2s per purchase).
       const isCkDatabundle401Html =
         orderPath === "/orders/databundle" &&
         ckRt.environment === "live" &&
@@ -1589,9 +1888,9 @@ serve(async (req) => {
           legacyParams.set("CallBackURL", `${SUPABASE_URL}/functions/v1/vtpass?token=${encodeURIComponent(CALLBACK_SECRET)}`);
         }
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+        const timer = setTimeout(() => controller.abort(), 22000);
         try {
-          console.log(`ClubKonnect v1 databundle returned IIS 401 HTML; using official APIDatabundleV1.asp fallback for requestId=${requestId}`);
+          console.log(`Using official APIDatabundleV1.asp for live databundle requestId=${requestId}`);
           const legRes = await fetch(`https://www.nellobytesystems.com/APIDatabundleV1.asp?${legacyParams.toString()}`, {
             method: "GET",
             headers: { Accept: "application/json" },
@@ -1628,22 +1927,64 @@ serve(async (req) => {
         }
       }
 
-      const parsed = parseOrderOutcome(ckRes.ok, ckRes.status, ckRes.data, requestId);
+      let parsed = parseOrderOutcome(ckRes.ok, ckRes.status, ckRes.data, requestId);
+      let usedProvider = "clubkonnect";
+      let failoverFrom: string | null = null;
+
+      // Automatic ClubKonnect -> VTPass failover on definitive upstream HTTP 503 outage
+      // (zero double-order risk because IIS 503 occurs before ClubKonnect accepts the order).
+      if (parsed.code === "SERVICE_UNAVAILABLE" && hasVtpassCreds(vtpRt, "POST")) {
+        console.warn(`ClubKonnect 503 outage for requestId=${requestId}; failing over to VTPass.`);
+        const vtpServiceId = normalizeVtpassServiceId(rawServiceID);
+        const vtpRequestId = ensureVtpassRequestId(requestId);
+        const vtpBody: Record<string, unknown> = {
+          request_id: vtpRequestId,
+          serviceID: vtpServiceId,
+          phone,
+        };
+        if (amount) vtpBody.amount = Number(amount);
+        if (billersCode && !["mtn", "glo", "airtel", "etisalat"].includes(vtpServiceId)) {
+          vtpBody.billersCode = billersCode;
+        }
+        if (variationCode) vtpBody.variation_code = variationCode;
+        if (vtpServiceId === "dstv" || vtpServiceId === "gotv") {
+          vtpBody.subscription_type = cleanStringField(body.subscription_type) || "change";
+        }
+        if (body.quantity != null) vtpBody.quantity = Number(body.quantity) || 1;
+
+        const vtpRes = await vtpassFetch(vtpRt, "/pay", { method: "POST", body: vtpBody, timeoutMs: 25000 });
+        parsed = parseVtpassOrderOutcome(vtpRes.ok, vtpRes.status, vtpRes.data, vtpRequestId);
+        usedProvider = "vtpass";
+        failoverFrom = "clubkonnect";
+        if (serverDebitTxId) {
+          await adminSupabase
+            .from("transactions")
+            .update({ provider: "VTPass" })
+            .eq("id", serverDebitTxId);
+        }
+      }
+
+      const post = await finalizeOrRefundServerDebit(parsed);
 
       return jsonResp({
         code: parsed.code,
         response_description: parsed.description,
+        server_debited: Boolean(serverDebitTxId),
+        auto_refunded: post.autoRefunded,
+        cashback_earned: post.cashbackEarned,
+        failover_from: failoverFrom,
         content: {
           transactions: {
             status: parsed.outcome,
             transactionId: parsed.orderId,
             requestId,
-            provider: "clubkonnect",
+            dbTransactionId: serverDebitTxId,
+            provider: usedProvider,
             carddetails: parsed.carddetails,
             token: parsed.token,
-            wallet_before: ckRes.data?.wallet_before ?? null,
-            wallet_after: ckRes.data?.wallet_after ?? null,
-            detailsstatus: ckRes.data?.detailsstatus ?? null,
+            wallet_before: usedProvider === "clubkonnect" ? (ckRes.data?.wallet_before ?? null) : null,
+            wallet_after: usedProvider === "clubkonnect" ? (ckRes.data?.wallet_after ?? null) : null,
+            detailsstatus: usedProvider === "clubkonnect" ? (ckRes.data?.detailsstatus ?? null) : null,
           },
         },
       });

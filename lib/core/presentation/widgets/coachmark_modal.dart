@@ -49,7 +49,7 @@ class CoachmarkModal {
   static bool _isShowing = false;
   static String? _activeTipId;
   static VoidCallback? _activeAdvance;
-  static void Function({bool markSessionDismissed})? _activeDismiss;
+  static void Function({bool markSessionDismissed, bool defer})? _activeDismiss;
 
   static bool get isShowing => _isShowing;
   static String? get activeTipId => _activeTipId;
@@ -62,9 +62,12 @@ class CoachmarkModal {
     return !(prefs.getBool(_prefsKey(tipId)) ?? false);
   }
 
-  /// Removes any active coachmark overlay (e.g., when switching tabs or opening a modal/picker).
-  static void dismissActive({bool markSessionDismissed = false}) {
-    _activeDismiss?.call(markSessionDismissed: markSessionDismissed);
+  /// Removes any active coachmark overlay (e.g., when switching tabs, disposing host, or opening a modal/picker).
+  static void dismissActive({
+    bool markSessionDismissed = false,
+    bool defer = false,
+  }) {
+    _activeDismiss?.call(markSessionDismissed: markSessionDismissed, defer: defer);
   }
 
   /// Advances the currently active tour when the user acts on the highlighted control.
@@ -139,39 +142,75 @@ class CoachmarkModal {
     if (!forceShow && !(await shouldShow(tipId))) return;
     if (!context.mounted) return;
 
-    final validSteps = steps.where((s) => s.targetKey.currentContext != null).toList();
+    final validSteps = steps
+        .where((s) => s.targetKey.currentContext != null && s.targetKey.currentContext!.mounted)
+        .toList();
     if (validSteps.isEmpty) return;
 
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
-    if (overlay == null) return;
+    if (overlay == null || !overlay.mounted) return;
 
     _isShowing = true;
     _activeTipId = tipId;
     OverlayEntry? entry;
+    bool finished = false;
+
+    void removeEntrySafely({bool defer = false}) {
+      final toRemove = entry;
+      entry = null;
+      if (toRemove == null) return;
+      void doRemove() {
+        try {
+          if (toRemove.mounted) {
+            toRemove.remove();
+          }
+        } catch (_) {
+          // Overlay may already be disposed during root route swaps.
+        }
+      }
+
+      if (defer) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => doRemove());
+      } else {
+        doRemove();
+      }
+    }
 
     Future<void> finish({
       required bool dontShowAgain,
       bool markSessionDismissed = true,
+      bool deferRemove = false,
       VoidCallback? afterClose,
     }) async {
+      if (finished) return;
+      finished = true;
       if (markSessionDismissed) {
         _dismissedThisSession.add(tipId);
       }
-      if (dontShowAgain) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setBool(_prefsKey(tipId), true);
+      // Always detach overlay and clear static refs immediately before any async prefs write
+      // so concurrent route swaps or double-taps cannot hit deactivated elements.
+      removeEntrySafely(defer: deferRemove);
+      if (_activeTipId == tipId) {
+        _isShowing = false;
+        _activeTipId = null;
+        _activeAdvance = null;
+        _activeDismiss = null;
       }
-      entry?.remove();
-      entry = null;
-      _isShowing = false;
-      _activeTipId = null;
-      _activeAdvance = null;
-      _activeDismiss = null;
+      if (dontShowAgain) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setBool(_prefsKey(tipId), true);
+        } catch (_) {}
+      }
       afterClose?.call();
     }
 
-    _activeDismiss = ({bool markSessionDismissed = false}) {
-      finish(dontShowAgain: false, markSessionDismissed: markSessionDismissed);
+    _activeDismiss = ({bool markSessionDismissed = false, bool defer = false}) {
+      finish(
+        dontShowAgain: false,
+        markSessionDismissed: markSessionDismissed,
+        deferRemove: defer,
+      );
     };
 
     entry = OverlayEntry(
@@ -179,6 +218,11 @@ class CoachmarkModal {
         steps: validSteps,
         initialIndex: startIndex.clamp(0, validSteps.length - 1),
         onRegisterAdvance: (cb) => _activeAdvance = cb,
+        onAutoDismiss: () => finish(
+          dontShowAgain: false,
+          markSessionDismissed: false,
+          deferRemove: true,
+        ),
         onFinish: (dontShowAgain, afterClose) => finish(
           dontShowAgain: dontShowAgain,
           markSessionDismissed: true,
@@ -187,7 +231,14 @@ class CoachmarkModal {
       ),
     );
 
-    overlay.insert(entry!);
+    if (overlay.mounted) {
+      overlay.insert(entry!);
+    } else {
+      _isShowing = false;
+      _activeTipId = null;
+      _activeAdvance = null;
+      _activeDismiss = null;
+    }
   }
 }
 
@@ -195,12 +246,14 @@ class _CoachmarkTourView extends StatefulWidget {
   final List<CoachmarkStep> steps;
   final int initialIndex;
   final void Function(VoidCallback advance) onRegisterAdvance;
+  final VoidCallback onAutoDismiss;
   final void Function(bool dontShowAgain, VoidCallback? afterClose) onFinish;
 
   const _CoachmarkTourView({
     required this.steps,
     required this.initialIndex,
     required this.onRegisterAdvance,
+    required this.onAutoDismiss,
     required this.onFinish,
   });
 
@@ -234,7 +287,13 @@ class _CoachmarkTourViewState extends State<_CoachmarkTourView>
     _trackTimer = Timer.periodic(const Duration(milliseconds: 200), (_) {
       if (!mounted) return;
       final ctx = _step.targetKey.currentContext;
-      if (ctx == null) return;
+      if (ctx == null || !ctx.mounted) {
+        _trackTimer?.cancel();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) widget.onAutoDismiss();
+        });
+        return;
+      }
       final box = ctx.findRenderObject() as RenderBox?;
       if (box == null || !box.hasSize || !box.attached) return;
       final next = box.localToGlobal(Offset.zero) & box.size;
@@ -266,7 +325,7 @@ class _CoachmarkTourViewState extends State<_CoachmarkTourView>
 
   Future<void> _ensureTargetVisible() async {
     final targetCtx = _step.targetKey.currentContext;
-    if (targetCtx == null) return;
+    if (targetCtx == null || !targetCtx.mounted) return;
     _scrolling = true;
     try {
       await Scrollable.ensureVisible(
@@ -294,13 +353,15 @@ class _CoachmarkTourViewState extends State<_CoachmarkTourView>
 
   Rect _measureTarget(Size screen) {
     final ctx = _step.targetKey.currentContext;
-    if (ctx != null) {
-      final box = ctx.findRenderObject() as RenderBox?;
-      if (box != null && box.hasSize && box.attached) {
-        final r = box.localToGlobal(Offset.zero) & box.size;
-        _fallbackRect = r;
-        return r;
-      }
+    if (ctx != null && ctx.mounted) {
+      try {
+        final box = ctx.findRenderObject() as RenderBox?;
+        if (box != null && box.hasSize && box.attached) {
+          final r = box.localToGlobal(Offset.zero) & box.size;
+          _fallbackRect = r;
+          return r;
+        }
+      } catch (_) {}
     }
     return _fallbackRect ?? Rect.fromCenter(center: screen.center(Offset.zero), width: 48, height: 48);
   }

@@ -48,7 +48,7 @@ class _AdminChatDialogState extends State<AdminChatDialog> {
           .eq('ticket_id', ticketId)
           .order('created_at', ascending: true);
 
-      if (res != null && mounted) {
+      if (mounted) {
         setState(() {
           _messages.clear();
           _messages.addAll(List<Map<String, dynamic>>.from(res));

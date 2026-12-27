@@ -92,7 +92,11 @@ class _SupportTicketsScreenState extends State<SupportTicketsScreen> {
                 children: [
                   Row(
                     children: [
-                      const Icon(LucideIcons.headphones, color: AppColors.primaryForest, size: 20),
+                      Icon(
+                        LucideIcons.headphones,
+                        color: isDark ? AppColors.accentLime : AppColors.primaryForest,
+                        size: 20,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(

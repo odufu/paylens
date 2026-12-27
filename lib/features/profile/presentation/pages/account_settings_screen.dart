@@ -98,10 +98,12 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                 children: [
                   Text(
                     context.tr('personal_info'),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
-                      color: AppColors.primaryForest,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? AppColors.accentLime
+                          : AppColors.primaryForest,
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -109,13 +111,23 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                     controller: _nameController,
                     decoration: InputDecoration(
                       labelText: context.tr('full_name'),
-                      prefixIcon: const Icon(LucideIcons.user, color: AppColors.primaryForest),
+                      prefixIcon: Icon(
+                        LucideIcons.user,
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? AppColors.accentLime
+                            : AppColors.primaryForest,
+                      ),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: AppColors.primaryForest, width: 2),
+                        borderSide: BorderSide(
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? AppColors.accentLime
+                              : AppColors.primaryForest,
+                          width: 2,
+                        ),
                       ),
                     ),
                     validator: (value) {
@@ -176,10 +188,12 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                     children: [
                       Text(
                         context.tr('security_section'),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.primaryForest,
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? AppColors.accentLime
+                              : AppColors.primaryForest,
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -187,7 +201,12 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                       // Transaction PIN config
                       ListTile(
                         contentPadding: EdgeInsets.zero,
-                        leading: const Icon(LucideIcons.lock, color: AppColors.primaryForest),
+                        leading: Icon(
+                          LucideIcons.lock,
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? AppColors.accentLime
+                              : AppColors.primaryForest,
+                        ),
                         title: Text(context.tr('transaction_pin'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
                         subtitle: Text(
                           authProvider.hasTransactionPin 
@@ -203,7 +222,12 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                       // Change Login Password
                       ListTile(
                         contentPadding: EdgeInsets.zero,
-                        leading: const Icon(LucideIcons.keyRound, color: AppColors.primaryForest),
+                        leading: Icon(
+                          LucideIcons.keyRound,
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? AppColors.accentLime
+                              : AppColors.primaryForest,
+                        ),
                         title: Text(context.tr('change_password'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
                         subtitle: Text(
                           context.tr('update_password'),
@@ -271,7 +295,12 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
                       // Biometrics Toggle
                       SwitchListTile.adaptive(
                         contentPadding: EdgeInsets.zero,
-                        secondary: const Icon(LucideIcons.fingerprint, color: AppColors.primaryForest),
+                        secondary: Icon(
+                          LucideIcons.fingerprint,
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? AppColors.accentLime
+                              : AppColors.primaryForest,
+                        ),
                         title: Text(context.tr('biometric_auth'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
                         subtitle: Text(context.tr('biometric_auth_sub'), style: const TextStyle(fontSize: 12, color: AppColors.textGrey)),
                         value: authProvider.biometricsEnabled,

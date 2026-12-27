@@ -18,6 +18,7 @@ import 'package:mspay/features/profile/presentation/pages/admin/admin_pricing_ta
 import 'package:mspay/features/profile/presentation/pages/admin/admin_providers_tab.dart';
 import 'package:mspay/features/profile/presentation/pages/admin/admin_budgets_tab.dart';
 import 'package:mspay/features/profile/presentation/pages/admin/admin_logs_tab.dart';
+import 'package:mspay/features/profile/presentation/pages/admin/admin_companies_tab.dart';
 import 'package:mspay/core/theme/theme_provider.dart';
 import 'package:mspay/features/profile/presentation/pages/profile_screen.dart';
 import 'package:mspay/features/dashboard/presentation/pages/main_navigation_holder.dart';
@@ -58,6 +59,12 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
   bool _isLoadingUsers = false;
   Map<String, dynamic>? _selectedUserForTx;
   String _currentUserRole = 'admin';
+
+  // Companies / Organizations State
+  List<Map<String, dynamic>> _organizations = [];
+  Map<String, int> _listCountsByOrg = {};
+  Map<String, int> _beneficiaryCountsByOrg = {};
+  bool _isLoadingCompanies = false;
 
   // Settlement Ledgers & Budgets State
   List<Map<String, dynamic>> _settlementLedgers = [];
@@ -107,7 +114,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 11, vsync: this);
+    _tabController = TabController(length: 12, vsync: this);
     _tabController.addListener(() {
       if (mounted) {
         setState(() {});
@@ -161,6 +168,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
       _isLoadingBudgets = true;
       _isLoadingVendingBalances = true;
       _isLoadingUsers = true;
+      _isLoadingCompanies = true;
     });
 
     await Future.wait([
@@ -277,6 +285,38 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
           if (mounted) setState(() => _isLoadingUsers = false);
         }
       }(),
+      () async {
+        try {
+          final orgRes = await SupabaseService.client
+              .from('organizations')
+              .select('*')
+              .order('created_at', ascending: false)
+              .limit(1000);
+          final orgList = List<Map<String, dynamic>>.from(orgRes);
+          _organizations = orgList;
+          final listRes = await SupabaseService.client
+              .from('bulk_receiver_lists')
+              .select('organization_id, bulk_receivers(id)')
+              .not('organization_id', 'is', null);
+          final lCounts = <String, int>{};
+          final bCounts = <String, int>{};
+          for (final row in List<Map<String, dynamic>>.from(listRes)) {
+            final oid = row['organization_id']?.toString();
+            if (oid == null || oid.isEmpty) continue;
+            lCounts[oid] = (lCounts[oid] ?? 0) + 1;
+            final recs = row['bulk_receivers'];
+            if (recs is List) {
+              bCounts[oid] = (bCounts[oid] ?? 0) + recs.length;
+            }
+          }
+          _listCountsByOrg = lCounts;
+          _beneficiaryCountsByOrg = bCounts;
+        } catch (e) {
+          debugPrint('Supabase organizations fetch failed: $e');
+        } finally {
+          if (mounted) setState(() => _isLoadingCompanies = false);
+        }
+      }(),
       _loadProviderConfigs(),
     ]);
   }
@@ -292,7 +332,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
           .select()
           .order('name');
 
-      if (providerResponse != null && (providerResponse as List).isNotEmpty) {
+      if ((providerResponse as List).isNotEmpty) {
         _providerConfigs = List<Map<String, dynamic>>.from(providerResponse)
             .map((json) => ProviderConfigModel.fromJson(json))
             .toList();
@@ -874,6 +914,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
                           AdminUsersTab(
                             registeredUsers: _registeredUsers,
                             systemTransactions: _systemTransactions,
+                            organizations: _organizations,
                             isLoadingUsers: _isLoadingUsers,
                             onRefresh: _loadOperationsData,
                             onViewUserTransactions: (user) {
@@ -943,6 +984,19 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
                             onRefresh: _loadOperationsData,
                           ),
                           const AdminLogsTab(),
+                          AdminCompaniesTab(
+                            organizations: _organizations,
+                            registeredUsers: _registeredUsers,
+                            systemTransactions: _systemTransactions,
+                            listCountsByOrg: _listCountsByOrg,
+                            beneficiaryCountsByOrg: _beneficiaryCountsByOrg,
+                            isLoading: _isLoadingCompanies,
+                            onRefresh: _loadOperationsData,
+                            onViewOwnerTransactions: (user) {
+                              setState(() => _selectedUserForTx = user);
+                              _tabController.animateTo(2);
+                            },
+                          ),
                           const ProfileScreen(isEmbeddedInAdmin: true),
                         ],
                       ),
@@ -968,6 +1022,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
       'Providers',
       'Budgets & Auto',
       'Activity Logs',
+      'Companies',
       'My Profile',
     ];
     final currentTitle = (_tabController.index >= 0 && _tabController.index < mobileTabTitles.length)
@@ -1058,6 +1113,7 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
             AdminUsersTab(
               registeredUsers: _registeredUsers,
               systemTransactions: _systemTransactions,
+              organizations: _organizations,
               isLoadingUsers: _isLoadingUsers,
               onRefresh: _loadOperationsData,
               onViewUserTransactions: (user) {
@@ -1127,6 +1183,19 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
               onRefresh: _loadOperationsData,
             ),
             const AdminLogsTab(),
+            AdminCompaniesTab(
+              organizations: _organizations,
+              registeredUsers: _registeredUsers,
+              systemTransactions: _systemTransactions,
+              listCountsByOrg: _listCountsByOrg,
+              beneficiaryCountsByOrg: _beneficiaryCountsByOrg,
+              isLoading: _isLoadingCompanies,
+              onRefresh: _loadOperationsData,
+              onViewOwnerTransactions: (user) {
+                setState(() => _selectedUserForTx = user);
+                _tabController.animateTo(2);
+              },
+            ),
             const ProfileScreen(isEmbeddedInAdmin: true),
           ],
         ),
@@ -1148,7 +1217,8 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
       (index: 7, icon: LucideIcons.keyRound, label: 'Provider API Keys', badge: false),
       (index: 8, icon: LucideIcons.calendarClock, label: 'Budgets & Schedules', badge: false),
       (index: 9, icon: LucideIcons.scrollText, label: 'Activity Logs', badge: false),
-      (index: 10, icon: LucideIcons.user, label: 'My Profile', badge: false),
+      (index: 10, icon: LucideIcons.building2, label: 'Companies (B2B)', badge: false),
+      (index: 11, icon: LucideIcons.user, label: 'My Profile', badge: false),
     ];
 
     return Drawer(
@@ -1443,9 +1513,18 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
                 const SizedBox(height: 8),
                 _buildSideNavItem(
                   index: 10,
+                  icon: LucideIcons.building2,
+                  label: 'Companies',
+                  isActive: activeIndex == 10,
+                  isDark: isDark,
+                  textTheme: textTheme,
+                ),
+                const SizedBox(height: 8),
+                _buildSideNavItem(
+                  index: 11,
                   icon: LucideIcons.user,
                   label: 'My Profile',
-                  isActive: activeIndex == 10,
+                  isActive: activeIndex == 11,
                   isDark: isDark,
                   textTheme: textTheme,
                 ),
@@ -1608,7 +1687,8 @@ class _AdminConsoleScreenState extends State<AdminConsoleScreen>
     if (activeIndex == 7) title = 'Third-Party Provider Gateways & API Settings';
     if (activeIndex == 8) title = 'Budgets & Recurring Subscriptions';
     if (activeIndex == 9) title = 'System Activity & Audit Logs';
-    if (activeIndex == 10) title = 'Admin Profile & Personal Settings';
+    if (activeIndex == 10) title = 'Companies & Business Accounts';
+    if (activeIndex == 11) title = 'Admin Profile & Personal Settings';
 
     return Container(
       height: 70,

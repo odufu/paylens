@@ -44,6 +44,10 @@ class VtPassPurchaseResult {
   final String? status;
   final bool isPending;
   final String? carddetails;
+  final bool serverDebited;
+  final bool autoRefunded;
+  final double cashbackEarned;
+  final String? dbTransactionId;
 
   VtPassPurchaseResult({
     required this.success,
@@ -54,6 +58,10 @@ class VtPassPurchaseResult {
     this.status,
     this.isPending = false,
     this.carddetails,
+    this.serverDebited = false,
+    this.autoRefunded = false,
+    this.cashbackEarned = 0.0,
+    this.dbTransactionId,
   });
 }
 
@@ -293,6 +301,8 @@ class VtPassService {
     String? packageName,         // Selected package name/desc for Data & TV
     String? variationCode,       // Direct variation code bypass
     String? phone,               // Optional recipient phone number
+    double cashbackApplied = 0.0,
+    String? budgetId,
   }) async {
     try {
       final serviceID = _mapProviderToServiceId(providerName ?? '', serviceType);
@@ -308,6 +318,12 @@ class VtPassService {
         'amount': amount,
         'phone': phone?.trim() ?? (serviceType == 'Airtime' || serviceType == 'Data' ? target.trim() : '08012345678'),
       };
+      if (cashbackApplied > 0) {
+        body['cashback_applied'] = cashbackApplied;
+      }
+      if (budgetId != null && budgetId.isNotEmpty) {
+        body['budget_id'] = budgetId;
+      }
 
       if (finalVariation != null) {
         body['variation_code'] = finalVariation;
@@ -321,11 +337,14 @@ class VtPassService {
               'body': body,
             },
           )
-          .timeout(const Duration(seconds: 22));
+          .timeout(const Duration(seconds: 35));
 
       if (response.status == 200) {
         final Map<String, dynamic> data = response.data as Map<String, dynamic>;
         final code = data['code']?.toString();
+        final serverDebited = data['server_debited'] == true;
+        final autoRefunded = data['auto_refunded'] == true;
+        final cashbackEarned = (data['cashback_earned'] as num?)?.toDouble() ?? 0.0;
         
         if (code == '000') {
           final content = data['content'] ?? {};
@@ -343,22 +362,33 @@ class VtPassService {
               status: status,
               isPending: false,
               carddetails: carddetails,
+              serverDebited: serverDebited,
+              autoRefunded: autoRefunded,
+              cashbackEarned: cashbackEarned,
+              dbTransactionId: transaction['dbTransactionId']?.toString(),
             );
           } else if (status == 'pending' || status == 'processing') {
             return VtPassPurchaseResult(
               success: false,
+              transactionId: transaction['transactionId']?.toString(),
               responseCode: code,
               status: 'pending',
               isPending: true,
               error: 'Transaction is pending on provider network.',
+              serverDebited: serverDebited,
+              dbTransactionId: transaction['dbTransactionId']?.toString(),
             );
           } else {
             return VtPassPurchaseResult(
               success: false,
+              transactionId: transaction['transactionId']?.toString(),
               responseCode: code,
               status: status ?? 'failed',
               isPending: false,
               error: data['response_description'] ?? 'Transaction was declined by provider.',
+              serverDebited: serverDebited,
+              autoRefunded: autoRefunded,
+              dbTransactionId: transaction['dbTransactionId']?.toString(),
             );
           }
         } else if (code == '099') {
@@ -374,6 +404,8 @@ class VtPassService {
             status: 'pending',
             isPending: true,
             error: 'Transaction is processing on provider network.',
+            serverDebited: serverDebited,
+            dbTransactionId: transaction['dbTransactionId']?.toString(),
           );
         } else {
           final mappedError = _mapResponseCodeToMessage(code, data['response_description']);
@@ -388,8 +420,21 @@ class VtPassService {
             status: 'failed',
             isPending: false,
             error: mappedError,
+            serverDebited: serverDebited,
+            autoRefunded: autoRefunded,
+            dbTransactionId: transaction['dbTransactionId']?.toString(),
           );
         }
+      } else if (response.status == 400 || response.status == 401 || response.status == 403) {
+        final Map<String, dynamic> data = response.data is Map ? Map<String, dynamic>.from(response.data as Map) : {};
+        final msg = data['response_description']?.toString() ?? data['error']?.toString() ?? 'Request rejected before charging wallet.';
+        return VtPassPurchaseResult(
+          success: false,
+          responseCode: 'HTTP_${response.status}',
+          status: 'failed',
+          isPending: false,
+          error: msg,
+        );
       } else {
         // Unexpected HTTP status -> treat as pending/timeout to avoid loss of funds!
         return VtPassPurchaseResult(

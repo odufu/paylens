@@ -334,7 +334,7 @@ class _SignInScreenState extends State<SignInScreen> {
             context.tr('resume_session'),
             style: textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.w900,
-              color: AppColors.primaryForest,
+              color: isDark ? Colors.white : AppColors.primaryForest,
             ),
           ),
           const SizedBox(height: 8),
@@ -435,10 +435,10 @@ class _SignInScreenState extends State<SignInScreen> {
               ),
               child: Text(
                 context.tr('forgot_password'),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.primaryForest,
+                  color: isDark ? AppColors.accentLime : AppColors.primaryForest,
                 ),
               ),
             ),
@@ -503,17 +503,24 @@ class _SignInScreenState extends State<SignInScreen> {
               height: 52,
               child: OutlinedButton.icon(
                 onPressed: authProvider.isLoading ? null : () => _handleGoogleSignIn(authProvider),
-                icon: const Icon(LucideIcons.globe, size: 20, color: AppColors.primaryForest),
-                label: const Text(
+                icon: Icon(
+                  LucideIcons.globe,
+                  size: 20,
+                  color: isDark ? AppColors.accentLime : AppColors.primaryForest,
+                ),
+                label: Text(
                   'Continue with Google',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 15,
-                    color: AppColors.primaryForest,
+                    color: isDark ? AppColors.accentLime : AppColors.primaryForest,
                   ),
                 ),
                 style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: AppColors.primaryForest, width: 1.5),
+                  side: BorderSide(
+                    color: isDark ? AppColors.accentLime : AppColors.primaryForest,
+                    width: 1.5,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),

@@ -20,6 +20,7 @@ import 'package:mspay/features/auth/domain/usecases/update_profile_name_usecase.
 import 'package:mspay/features/auth/domain/usecases/upload_avatar_usecase.dart';
 import 'package:mspay/features/auth/presentation/state/auth_provider.dart';
 import 'package:mspay/features/wallet/presentation/state/wallet_provider.dart';
+import 'package:mspay/features/company/presentation/state/company_provider.dart';
 import 'package:mspay/features/chatbot/presentation/state/chat_provider.dart';
 import 'package:mspay/features/chatbot/domain/repositories/chat_repository.dart';
 import 'package:mspay/core/theme/theme_provider.dart';
@@ -98,6 +99,7 @@ void main() {
         providers: [
           ChangeNotifierProvider(create: (_) => sl<AuthProvider>()),
           ChangeNotifierProvider(create: (_) => WalletProvider()),
+          ChangeNotifierProvider(create: (_) => CompanyProvider()),
           ChangeNotifierProvider(create: (_) => sl<ChatProvider>()),
           ChangeNotifierProvider(create: (_) => ThemeProvider()),
           ChangeNotifierProvider(create: (_) => LocaleProvider()),
@@ -119,6 +121,7 @@ void main() {
         providers: [
           ChangeNotifierProvider(create: (_) => sl<AuthProvider>()),
           ChangeNotifierProvider(create: (_) => WalletProvider()),
+          ChangeNotifierProvider(create: (_) => CompanyProvider()),
           ChangeNotifierProvider(create: (_) => sl<ChatProvider>()),
           ChangeNotifierProvider(create: (_) => ThemeProvider()),
           ChangeNotifierProvider(create: (_) => LocaleProvider()),

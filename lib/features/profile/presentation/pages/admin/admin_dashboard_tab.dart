@@ -151,7 +151,7 @@ class AdminDashboardTab extends StatelessWidget {
           crossAxisCount: 2,
           crossAxisSpacing: 10,
           mainAxisSpacing: 10,
-          mainAxisExtent: 82,
+          mainAxisExtent: 86,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           children: cards,
@@ -161,7 +161,7 @@ class AdminDashboardTab extends StatelessWidget {
         children: [
           for (int i = 0; i < cards.length; i++) ...[
             if (i > 0) const SizedBox(width: 10),
-            Expanded(child: SizedBox(height: 82, child: cards[i])),
+            Expanded(child: SizedBox(height: 86, child: cards[i])),
           ],
         ],
       );

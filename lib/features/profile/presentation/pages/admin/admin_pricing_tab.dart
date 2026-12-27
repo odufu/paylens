@@ -11,6 +11,7 @@ import 'package:mspay/core/utils/package_value_utils.dart';
 import 'package:mspay/features/wallet/presentation/state/wallet_provider.dart';
 import 'package:provider/provider.dart';
 import 'admin_excel_table.dart';
+import 'admin_referral_settings_card.dart';
 
 class _PricingTableRow {
   final String providerCode;
@@ -1522,6 +1523,20 @@ class _AdminPricingTabState extends State<AdminPricingTab> {
                   ),
                   style: OutlinedButton.styleFrom(
                     side: BorderSide(color: p.gridColor),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    minimumSize: const Size(0, 38),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => AdminReferralSettingsDialog.show(context),
+                  icon: Icon(LucideIcons.userPlus, size: 14, color: p.isDark ? AppColors.accentLime : AppColors.primaryForest),
+                  label: Text(
+                    'Referral Program',
+                    style: TextStyle(fontSize: 12, color: p.titleColor, fontWeight: FontWeight.w600),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: p.isDark ? AppColors.accentLime.withValues(alpha: 0.45) : AppColors.primaryForest.withValues(alpha: 0.5)),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     minimumSize: const Size(0, 38),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),

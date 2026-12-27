@@ -62,6 +62,18 @@ class _AdminMarketingTabState extends State<AdminMarketingTab> {
   final TextEditingController _bannerUrlCtrl = TextEditingController();
   final TextEditingController _bannerTitleCtrl = TextEditingController();
   bool _isUploadingBanner = false;
+  final Set<String> _busyServiceIcons = {};
+
+  static const List<Map<String, dynamic>> _serviceIconDefs = [
+    {'key': 'budgeting', 'label': 'Budgeting', 'icon': LucideIcons.lock, 'color': Color(0xFF10B981)},
+    {'key': 'bulk_sub', 'label': 'Bulk Sub', 'icon': LucideIcons.layers, 'color': Color(0xFF14B8A6)},
+    {'key': 'airtime', 'label': 'Airtime', 'icon': LucideIcons.smartphone, 'color': Color(0xFF22C55E)},
+    {'key': 'data', 'label': 'Data', 'icon': LucideIcons.barChart2, 'color': Color(0xFF4285F4)},
+    {'key': 'electricity', 'label': 'Electricity', 'icon': LucideIcons.zap, 'color': Color(0xFFF4B400)},
+    {'key': 'cable_tv', 'label': 'Cable TV', 'icon': LucideIcons.tv, 'color': Color(0xFFEF4444)},
+    {'key': 'betting', 'label': 'Betting', 'icon': LucideIcons.gamepad2, 'color': Color(0xFFA855F7)},
+    {'key': 'academic', 'label': 'Academic', 'icon': LucideIcons.graduationCap, 'color': Color(0xFFF97316)},
+  ];
 
   static const List<Map<String, String>> _variables = [
     {'token': '{{first_name}}', 'label': 'First Name'},
@@ -423,6 +435,264 @@ class _AdminMarketingTabState extends State<AdminMarketingTab> {
     );
   }
 
+  Future<void> _uploadServiceIcon(WalletProvider wp, String serviceKey, String label) async {
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['gif', 'png', 'jpg', 'jpeg', 'webp'],
+        withData: true,
+        allowMultiple: false,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final f = result.files.first;
+      if (f.bytes == null || f.bytes!.isEmpty) {
+        _showSnack('Could not read file bytes. Try another GIF or image.', isError: true);
+        return;
+      }
+      if (f.bytes!.lengthInBytes > 5 * 1024 * 1024) {
+        _showSnack('Icon file must be 5 MB or smaller.', isError: true);
+        return;
+      }
+      final ext = (f.extension ?? 'gif').toLowerCase();
+      setState(() => _busyServiceIcons.add(serviceKey));
+      final url = await wp.uploadServiceIconImage(serviceKey, f.bytes!, ext);
+      if (url == null || url.isEmpty) {
+        throw Exception('Upload failed. Ensure you are signed in as admin.');
+      }
+      final ok = await wp.updateServiceIcon(serviceKey, url);
+      if (!ok) {
+        throw Exception('Uploaded file but failed to update icon config.');
+      }
+      _showSnack('$label icon updated! Live on Home immediately.');
+    } catch (e) {
+      _showSnack('Service icon upload failed: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _busyServiceIcons.remove(serviceKey));
+    }
+  }
+
+  Future<void> _promptServiceIconUrl(
+    BuildContext context,
+    WalletProvider wp,
+    AdminTablePalette p,
+    String serviceKey,
+    String label,
+    String? currentUrl,
+  ) async {
+    final ctrl = TextEditingController(text: currentUrl ?? '');
+    final saved = await showDialog<String?>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        title: Text('$label Icon URL', style: TextStyle(color: p.titleColor, fontWeight: FontWeight.w800)),
+        content: TextField(
+          controller: ctrl,
+          style: TextStyle(color: p.titleColor, fontSize: 13),
+          decoration: const InputDecoration(
+            labelText: 'Animated GIF / PNG / WebP URL',
+            hintText: 'https://.../icon.gif (leave blank for default)',
+            isDense: true,
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primaryForest,
+              foregroundColor: AppColors.accentLime,
+            ),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (saved == null) return;
+    setState(() => _busyServiceIcons.add(serviceKey));
+    try {
+      final ok = await wp.updateServiceIcon(serviceKey, saved.isEmpty ? null : saved);
+      if (ok) {
+        _showSnack(saved.isEmpty ? '$label reset to default icon.' : '$label icon URL saved!');
+      } else {
+        _showSnack('Failed to update $label icon.', isError: true);
+      }
+    } finally {
+      if (mounted) setState(() => _busyServiceIcons.remove(serviceKey));
+    }
+  }
+
+  Widget _buildServiceIconsManager(AdminTablePalette p) {
+    return Consumer<WalletProvider>(
+      builder: (context, wp, _) {
+        return _card(
+          p,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _sectionHeader(
+                p,
+                LucideIcons.sparkles,
+                'Home Service Icons (Animated GIFs)',
+                'Upload an animated GIF/image per Home service icon, or leave default to keep the original Lucide design',
+              ),
+              const SizedBox(height: 14),
+              LayoutBuilder(
+                builder: (context, box) {
+                  final cols = box.maxWidth >= 900 ? 4 : (box.maxWidth >= 560 ? 2 : 1);
+                  const gap = 12.0;
+                  final itemWidth = (box.maxWidth - gap * (cols - 1)) / cols;
+                  return Wrap(
+                    spacing: gap,
+                    runSpacing: gap,
+                    children: _serviceIconDefs.map((def) {
+                      final key = def['key'] as String;
+                      final label = def['label'] as String;
+                      final icon = def['icon'] as IconData;
+                      final color = def['color'] as Color;
+                      final url = wp.serviceIconUrl(key);
+                      final hasCustom = url != null;
+                      final isBusy = _busyServiceIcons.contains(key);
+
+                      return SizedBox(
+                        width: itemWidth,
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: p.headerBg,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: hasCustom
+                                  ? AppColors.primaryForest.withValues(alpha: 0.7)
+                                  : p.gridColor,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 52,
+                                    height: 52,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: color.withValues(alpha: p.isDark ? 0.12 : 0.08),
+                                      border: Border.all(color: color, width: 1.6),
+                                    ),
+                                    child: hasCustom
+                                        ? ClipOval(
+                                            child: Image.network(
+                                              url,
+                                              width: 49,
+                                              height: 49,
+                                              fit: BoxFit.cover,
+                                              gaplessPlayback: true,
+                                              errorBuilder: (_, _, _) =>
+                                                  Center(child: Icon(icon, color: color, size: 22)),
+                                            ),
+                                          )
+                                        : Center(child: Icon(icon, color: color, size: 22)),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          label,
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: p.titleColor,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        const SizedBox(height: 4),
+                                        adminExcelPill(
+                                          hasCustom ? 'CUSTOM GIF' : 'DEFAULT',
+                                          hasCustom ? p.amberMuted : p.blueMuted,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: ElevatedButton.icon(
+                                      onPressed: isBusy
+                                          ? null
+                                          : () => _uploadServiceIcon(wp, key, label),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: AppColors.primaryForest,
+                                        foregroundColor: AppColors.accentLime,
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                        textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                                      ),
+                                      icon: isBusy
+                                          ? const SizedBox(
+                                              width: 12,
+                                              height: 12,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: AppColors.accentLime,
+                                              ),
+                                            )
+                                          : const Icon(LucideIcons.upload, size: 13),
+                                      label: const Text('Upload GIF'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  IconButton(
+                                    tooltip: 'Paste GIF/Image URL',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: isBusy
+                                        ? null
+                                        : () => _promptServiceIconUrl(context, wp, p, key, label, url),
+                                    icon: Icon(LucideIcons.link, size: 16, color: p.mutedColor),
+                                  ),
+                                  if (hasCustom)
+                                    IconButton(
+                                      tooltip: 'Reset to default icon',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: isBusy
+                                          ? null
+                                          : () async {
+                                              setState(() => _busyServiceIcons.add(key));
+                                              try {
+                                                final ok = await wp.updateServiceIcon(key, null);
+                                                if (ok) {
+                                                  _showSnack('$label reset to default icon.');
+                                                }
+                                              } finally {
+                                                if (mounted) {
+                                                  setState(() => _busyServiceIcons.remove(key));
+                                                }
+                                              }
+                                            },
+                                      icon: const Icon(LucideIcons.rotateCcw, size: 16, color: AppColors.errorRed),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = AdminTablePalette.of(context);
@@ -433,11 +703,15 @@ class _AdminMarketingTabState extends State<AdminMarketingTab> {
           final isWide = constraints.maxWidth >= 1060;
           final broadcastCol = _buildBroadcastStudio(p);
           final bannerCol = _buildBannerManager(p);
+          final serviceIconsCard = _buildServiceIconsManager(p);
 
           return SingleChildScrollView(
             padding: const EdgeInsets.all(16),
-            child: isWide
-                ? Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (isWide)
+                  Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(flex: 6, child: broadcastCol),
@@ -445,14 +719,15 @@ class _AdminMarketingTabState extends State<AdminMarketingTab> {
                       Expanded(flex: 5, child: bannerCol),
                     ],
                   )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      broadcastCol,
-                      const SizedBox(height: 16),
-                      bannerCol,
-                    ],
-                  ),
+                else ...[
+                  broadcastCol,
+                  const SizedBox(height: 16),
+                  bannerCol,
+                ],
+                const SizedBox(height: 16),
+                serviceIconsCard,
+              ],
+            ),
           );
         },
       ),

@@ -277,18 +277,16 @@ class ChatProvider extends ChangeNotifier {
         ),
       );
 
-      if (msgRes != null) {
-        final list = List<Map<String, dynamic>>.from(msgRes);
-        for (final m in list) {
-          _messages.add(
-            ChatMessageModel(
-              id: m['id'] ?? _uuid.v4(),
-              text: m['message'] ?? '',
-              isUser: !(m['is_admin'] as bool),
-              timestamp: m['created_at'] != null ? DateTime.parse(m['created_at'].toString()) : DateTime.now(),
-            ),
-          );
-        }
+      final list = List<Map<String, dynamic>>.from(msgRes);
+      for (final m in list) {
+        _messages.add(
+          ChatMessageModel(
+            id: m['id'] ?? _uuid.v4(),
+            text: m['message'] ?? '',
+            isUser: !(m['is_admin'] as bool),
+            timestamp: m['created_at'] != null ? DateTime.parse(m['created_at'].toString()) : DateTime.now(),
+          ),
+        );
       }
 
       // Mark user unread to false

@@ -81,7 +81,10 @@ void main() {
           'code': '000',
           'response_description': 'TRANSACTION SUCCESSFUL',
           'content': {
-            'transactions': {'transactionId': 'VTP-100200300'},
+            'transactions': {
+              'transactionId': 'VTP-100200300',
+              'status': 'delivered',
+            },
             'token': '1111-2222-3333-4444',
           },
         };

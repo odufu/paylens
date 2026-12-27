@@ -217,8 +217,7 @@ class NotificationProvider extends ChangeNotifier {
           .eq('profile_id', uid)
           .order('created_at', ascending: false);
 
-      if (data != null) {
-        _notifications = (data as List).map((n) {
+      _notifications = (data as List).map((n) {
           final rawPayload = n['action_payload'];
           return NotificationModel(
             id: n['id'].toString(),
@@ -235,7 +234,6 @@ class NotificationProvider extends ChangeNotifier {
           );
         }).toList();
         await _saveLocalNotifications();
-      }
     } catch (e) {
       debugPrint('Failed to load notifications from Supabase: $e. Falling back to local storage.');
       await _loadLocalNotifications();

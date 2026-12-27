@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mspay/core/constants/api_constants.dart';
 import 'package:mspay/core/constants/app_colors.dart';
+import 'package:mspay/core/services/supabase_service.dart';
 import 'package:mspay/core/localization/locale_provider.dart';
 import 'package:mspay/core/presentation/widgets/branded_spinner.dart';
 import 'package:mspay/core/utils/phone_utils.dart';
@@ -22,7 +24,29 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _referralController = TextEditingController();
   bool _obscurePassword = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _prefillReferralCode();
+  }
+
+  Future<void> _prefillReferralCode() async {
+    try {
+      final queryRef = (Uri.base.queryParameters['ref'] ?? '').trim().toUpperCase();
+      if (queryRef.isNotEmpty) {
+        _referralController.text = queryRef;
+        return;
+      }
+      final prefs = await SharedPreferences.getInstance();
+      final saved = (prefs.getString('pending_referral_code') ?? '').trim().toUpperCase();
+      if (saved.isNotEmpty && mounted) {
+        _referralController.text = saved;
+      }
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -30,6 +54,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
     _phoneController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
+    _referralController.dispose();
     super.dispose();
   }
 
@@ -65,37 +90,53 @@ class _SignUpScreenState extends State<SignUpScreen> {
         email: optionalEmail.isNotEmpty ? optionalEmail : null,
       );
 
+      final refCode = _referralController.text.trim().toUpperCase();
+      if (refCode.isNotEmpty && SupabaseService.client.auth.currentUser != null) {
+        try {
+          final res = await SupabaseService.client.rpc('apply_referral_code', params: {'p_code': refCode});
+          if (res is Map && res['success'] == true) {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.remove('pending_referral_code');
+          }
+        } catch (e) {
+          debugPrint('apply_referral_code skipped after signup: $e');
+        }
+      }
+
       BrandedLoadingOverlay.dismiss();
       if (mounted) {
         showDialog(
           context: context,
           barrierDismissible: false,
-          builder: (context) => AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            icon: const Icon(
-              LucideIcons.checkCircle2,
-              color: AppColors.primaryForest,
-              size: 48,
-            ),
-            title: const Text(
-              'Account Created!',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-            content: const Text(
-              'Your PayLenze profile has been created with your mobile phone number. If phone verification is enabled on the backend, please verify your number via SMS. Otherwise, you can log in now.',
-              textAlign: TextAlign.center,
-            ),
-            actionsAlignment: MainAxisAlignment.center,
-            actions: [
-              ElevatedButton(
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  Navigator.of(context).pop();
-                },
-                child: const Text('Back to Welcome'),
+          builder: (dialogContext) {
+            final isDarkDialog = Theme.of(dialogContext).brightness == Brightness.dark;
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              icon: Icon(
+                LucideIcons.checkCircle2,
+                color: isDarkDialog ? AppColors.accentLime : AppColors.primaryForest,
+                size: 48,
               ),
-            ],
-          ),
+              title: const Text(
+                'Account Created!',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              content: const Text(
+                'Your PayLenze profile has been created with your mobile phone number. If phone verification is enabled on the backend, please verify your number via SMS. Otherwise, you can log in now.',
+                textAlign: TextAlign.center,
+              ),
+              actionsAlignment: MainAxisAlignment.center,
+              actions: [
+                ElevatedButton(
+                  onPressed: () {
+                    Navigator.of(dialogContext).pop();
+                    Navigator.of(context).pop();
+                  },
+                  child: const Text('Back to Welcome'),
+                ),
+              ],
+            );
+          },
         );
       }
     } catch (e) {
@@ -364,7 +405,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
             context.tr('sign_up'),
             style: textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.w900,
-              color: AppColors.primaryForest,
+              color: isDark ? Colors.white : AppColors.primaryForest,
             ),
           ),
           const SizedBox(height: 8),
@@ -374,7 +415,59 @@ class _SignUpScreenState extends State<SignUpScreen> {
               color: isDark ? Colors.white70 : AppColors.textDark.withValues(alpha: 0.7),
             ),
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 16),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [AppColors.primaryForest, Color(0xFF0A3D2C)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.accentLime.withValues(alpha: 0.45)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: AppColors.accentLime.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(LucideIcons.gift, color: AppColors.accentLime, size: 19),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        context.tr('signup_welcome_bonus_title'),
+                        style: const TextStyle(
+                          color: AppColors.accentLime,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        context.tr('signup_welcome_bonus_sub'),
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 11.2,
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
 
           // Full Name Input
           TextFormField(
@@ -461,6 +554,20 @@ class _SignUpScreenState extends State<SignUpScreen> {
               return null;
             },
           ),
+          const SizedBox(height: 18),
+
+          // Optional Referral Code Input
+          TextFormField(
+            controller: _referralController,
+            textCapitalization: TextCapitalization.characters,
+            decoration: InputDecoration(
+              labelText: context.tr('signup_ref_code_label'),
+              hintText: 'e.g. PL8K4M2P',
+              helperText: context.tr('signup_ref_code_helper'),
+              prefixIcon: const Icon(LucideIcons.gift, size: 20),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
           const SizedBox(height: 28),
 
           // Submit Signup Button
@@ -521,17 +628,24 @@ class _SignUpScreenState extends State<SignUpScreen> {
               height: 52,
               child: OutlinedButton.icon(
                 onPressed: authProvider.isLoading ? null : () => _handleGoogleSignIn(authProvider),
-                icon: const Icon(LucideIcons.globe, size: 20, color: AppColors.primaryForest),
-                label: const Text(
+                icon: Icon(
+                  LucideIcons.globe,
+                  size: 20,
+                  color: isDark ? AppColors.accentLime : AppColors.primaryForest,
+                ),
+                label: Text(
                   'Continue with Google',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 15,
-                    color: AppColors.primaryForest,
+                    color: isDark ? AppColors.accentLime : AppColors.primaryForest,
                   ),
                 ),
                 style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: AppColors.primaryForest, width: 1.5),
+                  side: BorderSide(
+                    color: isDark ? AppColors.accentLime : AppColors.primaryForest,
+                    width: 1.5,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),

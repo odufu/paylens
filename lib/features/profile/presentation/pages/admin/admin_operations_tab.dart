@@ -1187,10 +1187,20 @@ class _AdminLiveChatPaneState extends State<AdminLiveChatPane> {
     final status = (tx['status'] ?? 'pending').toString().toLowerCase();
     final category = (tx['category'] ?? '').toString().toLowerCase();
     final vendorRef = (tx['vendor_reference'] ?? '').toString().trim();
+    final txRef = (tx['reference'] ?? '').toString().trim();
     final isBudget = category == 'budget';
-    final statusColor = status == 'success'
-        ? AppColors.successGreen
-        : (status == 'pending' ? Colors.orange : (status == 'locked' ? Colors.blue : AppColors.errorRed));
+    final isRefundTx = txRef.startsWith('REFUND-');
+    final isRefunded = (tx['subtitle'] ?? '').toString().toLowerCase().contains('(refunded') ||
+        (txRef.isNotEmpty &&
+            widget.systemTransactions.any((other) =>
+                (other['reference'] ?? '').toString().startsWith('REFUND-') &&
+                (other['vendor_reference'] ?? '').toString().trim() == txRef));
+    final canRefund = !isBudget && !isCredit && !isRefundTx && !isRefunded && status != 'cancelled';
+    final statusColor = isRefunded
+        ? Colors.blue
+        : (status == 'success'
+            ? AppColors.successGreen
+            : (status == 'pending' ? Colors.orange : (status == 'locked' ? Colors.blue : AppColors.errorRed)));
 
     Map<String, dynamic>? linkedBudget;
     if (isBudget && vendorRef.isNotEmpty) {
@@ -1230,7 +1240,10 @@ class _AdminLiveChatPaneState extends State<AdminLiveChatPane> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(6)),
-                      child: Text(status.toUpperCase(), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: statusColor)),
+                      child: Text(
+                        isRefunded ? 'REFUNDED' : (canRefund && status == 'failed' ? 'FAILED • REFUND' : status.toUpperCase()),
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: statusColor),
+                      ),
                     ),
                     IconButton(onPressed: () => Navigator.pop(ctx), icon: Icon(LucideIcons.x, size: 18, color: muted)),
                   ],
@@ -1276,7 +1289,7 @@ class _AdminLiveChatPaneState extends State<AdminLiveChatPane> {
                         label: const Text('Requery'),
                         style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryForest, foregroundColor: Colors.white),
                       ),
-                    if (!isBudget && !isCredit && status != 'failed' && status != 'cancelled' && widget.onRefundTransaction != null)
+                    if (canRefund && widget.onRefundTransaction != null)
                       OutlinedButton.icon(
                         onPressed: () {
                           Navigator.pop(ctx);

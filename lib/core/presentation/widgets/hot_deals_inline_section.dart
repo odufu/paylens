@@ -45,6 +45,43 @@ class HotDealCurator {
     return '';
   }
 
+  static CuratedHotDeal fromRaw(
+    Map<String, dynamic> p, {
+    String serviceHint = 'Data',
+    String badgeKey = 'hot_best_value',
+  }) {
+    final code = (p['code'] ?? p['variation_code'] ?? '').toString();
+    final name = (p['name'] ?? '').toString();
+    final dataType = (p['data_type'] ?? '').toString();
+    final finalPrice = ((p['amount'] ?? p['variation_amount'] ?? 0) as num).toDouble();
+    final basePrice = ((p['base_amount'] ?? finalPrice) as num).toDouble();
+
+    final valueInfo = PackageValueUtils.extract(
+      serviceType: serviceHint,
+      packageName: name,
+      packageCode: code,
+      baseAmount: basePrice,
+    );
+    final dataMb = valueInfo.sortValue;
+    final durDays = PackageValueUtils.extractDurationDays(name);
+    final durLabel = durDays != null ? PackageValueUtils.formatDuration(durDays) : '';
+    final pricePerGb = dataMb >= 10 && finalPrice > 0 ? finalPrice / (dataMb / 1024.0) : null;
+
+    return CuratedHotDeal(
+      raw: p,
+      code: code,
+      name: name,
+      valueLabel: valueInfo.label,
+      dataMb: dataMb,
+      price: finalPrice,
+      durationDays: durDays,
+      durationLabel: durLabel,
+      pricePerGb: pricePerGb,
+      planType: _shortPlanType(dataType, name),
+      badgeKey: badgeKey,
+    );
+  }
+
   static List<CuratedHotDeal> curate(
     List<Map<String, dynamic>> packages, {
     String serviceHint = 'Data',
@@ -54,39 +91,9 @@ class HotDealCurator {
 
     final pool = <CuratedHotDeal>[];
     for (final p in packages) {
-      final code = (p['code'] ?? p['variation_code'] ?? '').toString();
-      final name = (p['name'] ?? '').toString();
-      final dataType = (p['data_type'] ?? '').toString();
-      final finalPrice = ((p['amount'] ?? p['variation_amount'] ?? 0) as num).toDouble();
-      final basePrice = ((p['base_amount'] ?? finalPrice) as num).toDouble();
-      if (finalPrice <= 0) continue;
-
-      final valueInfo = PackageValueUtils.extract(
-        serviceType: serviceHint,
-        packageName: name,
-        packageCode: code,
-        baseAmount: basePrice,
-      );
-      final dataMb = valueInfo.sortValue;
-      if (dataMb <= 0) continue;
-
-      final durDays = PackageValueUtils.extractDurationDays(name);
-      final durLabel = durDays != null ? PackageValueUtils.formatDuration(durDays) : '';
-      final pricePerGb = dataMb >= 10 ? finalPrice / (dataMb / 1024.0) : null;
-
-      pool.add(CuratedHotDeal(
-        raw: p,
-        code: code,
-        name: name,
-        valueLabel: valueInfo.label,
-        dataMb: dataMb,
-        price: finalPrice,
-        durationDays: durDays,
-        durationLabel: durLabel,
-        pricePerGb: pricePerGb,
-        planType: _shortPlanType(dataType, name),
-        badgeKey: 'hot_best_value',
-      ));
+      final deal = fromRaw(p, serviceHint: serviceHint);
+      if (deal.price <= 0 || deal.dataMb <= 0) continue;
+      pool.add(deal);
     }
 
     final candidates = pool.where((d) => d.pricePerGb != null).toList();
@@ -206,19 +213,39 @@ class HotDealsInlineSection extends StatelessWidget {
 
     final hotDeals = HotDealCurator.curate(packages, serviceHint: serviceHint, maxCount: 3);
     final selectedCode = (selectedPackage?['code'] ?? selectedPackage?['variation_code'])?.toString();
-    final selectedInHot = selectedCode != null && hotDeals.any((d) => d.code == selectedCode);
+
+    // Always place the currently selected package first in the 3-card row.
+    final List<CuratedHotDeal> displayDeals = [];
+    if (selectedPackage != null) {
+      final match = selectedCode != null && selectedCode.isNotEmpty
+          ? hotDeals.where((d) => d.code == selectedCode).toList()
+          : const <CuratedHotDeal>[];
+      if (match.isNotEmpty) {
+        displayDeals.add(match.first);
+      } else {
+        displayDeals.add(HotDealCurator.fromRaw(selectedPackage!, serviceHint: serviceHint));
+      }
+      for (final d in hotDeals) {
+        if (displayDeals.length >= 3) break;
+        if (selectedCode != null && selectedCode.isNotEmpty && d.code == selectedCode) continue;
+        if (identical(d.raw, selectedPackage)) continue;
+        displayDeals.add(d);
+      }
+    } else {
+      displayDeals.addAll(hotDeals);
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Compact header
+        // Compact header with clear top-right "View All →" link
         Row(
           children: [
             Icon(LucideIcons.flame, size: 15, color: brandAccent),
             const SizedBox(width: 5),
             Text(
               context.tr('hot_deals_title'),
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: primaryText),
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: primaryText),
             ),
             const Spacer(),
             if (isLoading)
@@ -227,78 +254,62 @@ class HotDealsInlineSection extends StatelessWidget {
                 height: 13,
                 child: CircularProgressIndicator(strokeWidth: 2, color: brandAccent),
               )
-            else if (packages.isNotEmpty)
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (isLiveCatalog) ...[
-                    Container(
-                      width: 5.5,
-                      height: 5.5,
-                      decoration: const BoxDecoration(color: AppColors.successGreen, shape: BoxShape.circle),
-                    ),
-                    const SizedBox(width: 4),
-                  ],
-                  Text(
-                    context.tr('live_plans_count', {'n': '${packages.length}'}),
-                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: brandGreenText),
-                  ),
-                ],
+            else if (packages.isNotEmpty) ...[
+              if (isLiveCatalog) ...[
+                Container(
+                  width: 5.5,
+                  height: 5.5,
+                  decoration: const BoxDecoration(color: AppColors.successGreen, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 4),
+              ],
+              Text(
+                context.tr('live_plans_count', {'n': '${packages.length}'}),
+                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: brandGreenText),
               ),
+              const SizedBox(width: 8),
+              InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: onBrowseAll,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: brandAccent.withValues(alpha: isDark ? 0.16 : 0.10),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        context.tr('view_all'),
+                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: brandAccent),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(LucideIcons.chevronRight, size: 12, color: brandAccent),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
 
-        // Selected plan pill when user picked a plan outside the 3 compact hot cards
-        if (selectedPackage != null && !selectedInHot) ...[
-          const SizedBox(height: 8),
-          InkWell(
-            borderRadius: BorderRadius.circular(11),
-            onTap: onBrowseAll,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8.5),
-              decoration: BoxDecoration(
-                color: AppColors.primaryForest.withValues(alpha: isDark ? 0.28 : 0.07),
-                borderRadius: BorderRadius.circular(11),
-                border: Border.all(
-                  color: isDark ? AppColors.accentLime.withValues(alpha: 0.65) : AppColors.primaryForest,
-                  width: 1.3,
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(LucideIcons.checkCircle2, size: 15, color: brandAccent),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      selectedPackage!['name']?.toString() ?? '',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: primaryText),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    _compactPrice(((selectedPackage!['amount'] ?? selectedPackage!['variation_amount'] ?? 0) as num).toDouble()),
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900, color: brandGreenText),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-
-        // Minimal single row of 3 small hot deal cards
-        if (hotDeals.isNotEmpty) ...[
-          const SizedBox(height: 8),
+        // Minimal single row of up to 3 cards with selected package promoted to slot 1
+        if (displayDeals.isNotEmpty) ...[
+          const SizedBox(height: 9),
           Row(
             children: [
-              for (int i = 0; i < hotDeals.length; i++) ...[
+              for (int i = 0; i < displayDeals.length; i++) ...[
                 if (i > 0) const SizedBox(width: 7),
                 Expanded(
                   child: _buildCompactCard(
                     context: context,
-                    deal: hotDeals[i],
-                    isSelected: selectedCode != null && selectedCode == hotDeals[i].code,
+                    deal: displayDeals[i],
+                    isSelected: selectedPackage != null &&
+                        ((selectedCode != null &&
+                                selectedCode.isNotEmpty &&
+                                selectedCode == displayDeals[i].code) ||
+                            identical(displayDeals[i].raw, selectedPackage)),
                     isDark: isDark,
                     brandAccent: brandAccent,
                     brandGreenText: brandGreenText,
@@ -311,39 +322,35 @@ class HotDealsInlineSection extends StatelessWidget {
           ),
         ],
 
-        // Clean compact CTA button to open full picker (defaults to Hot tab)
-        const SizedBox(height: 9),
-        OutlinedButton(
+        // High-contrast, unmistakable primary CTA to open full searchable package picker
+        const SizedBox(height: 11),
+        ElevatedButton(
           onPressed: onBrowseAll,
-          style: OutlinedButton.styleFrom(
-            backgroundColor: isDark
-                ? AppColors.primaryForest.withValues(alpha: 0.22)
-                : AppColors.primaryForest.withValues(alpha: 0.05),
-            foregroundColor: brandAccent,
-            side: BorderSide(
-              color: isDark ? AppColors.accentLime.withValues(alpha: 0.5) : AppColors.primaryForest,
-              width: 1.2,
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            minimumSize: const Size(double.infinity, 40),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: isDark ? AppColors.accentLime : AppColors.primaryForest,
+            foregroundColor: isDark ? const Color(0xFF021B11) : AppColors.accentLime,
+            elevation: isDark ? 4 : 2,
+            shadowColor: (isDark ? AppColors.accentLime : AppColors.primaryForest).withValues(alpha: 0.35),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            minimumSize: const Size(double.infinity, 48),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(LucideIcons.search, size: 15),
-              const SizedBox(width: 7),
+              const Icon(LucideIcons.layoutGrid, size: 17),
+              const SizedBox(width: 8),
               Flexible(
                 child: Text(
                   packages.isNotEmpty
                       ? context.tr('browse_search_all_plans', {'n': '${packages.length}'})
                       : context.tr('load_packages'),
-                  style: const TextStyle(fontSize: 12.2, fontWeight: FontWeight.w800),
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, letterSpacing: 0.1),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const SizedBox(width: 5),
-              const Icon(LucideIcons.chevronRight, size: 15),
+              const SizedBox(width: 6),
+              const Icon(LucideIcons.arrowRight, size: 17),
             ],
           ),
         ),
@@ -366,43 +373,92 @@ class HotDealsInlineSection extends StatelessWidget {
         .replaceAll(' day', 'd')
         .replaceAll(' hrs', 'h');
 
+    final selectedSubtitle = [
+      if (shortDur.isNotEmpty) shortDur,
+      if (deal.planType.isNotEmpty) deal.planType,
+    ].join(' • ');
+
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: () => onSelectPackage(deal.raw),
-      child: Container(
-        height: 92,
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        height: 96,
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
         decoration: BoxDecoration(
           color: isSelected
-              ? AppColors.primaryForest.withValues(alpha: isDark ? 0.42 : 0.12)
+              ? AppColors.primaryForest
               : (isDark ? const Color(0xFF151F1B) : const Color(0xFFF6FBF8)),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: isSelected
-                ? brandAccent
+                ? AppColors.accentLime
                 : (isDark ? const Color(0xFF283C33) : const Color(0xFFCDE0D6)),
-            width: isSelected ? 1.7 : 1.0,
+            width: isSelected ? 2.2 : 1.0,
           ),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: (isDark ? AppColors.accentLime : AppColors.primaryForest)
+                        .withValues(alpha: isDark ? 0.24 : 0.28),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
+              : null,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                if (shortDur.isNotEmpty)
-                  Text(
-                    shortDur,
-                    style: TextStyle(
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w700,
-                      color: isDark ? const Color(0xFFA7F3D0) : const Color(0xFF065F46),
-                    ),
-                  ),
-                const Spacer(),
                 if (isSelected)
-                  Icon(LucideIcons.checkCircle2, size: 13, color: brandAccent)
-                else
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.accentLime,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              LucideIcons.checkCircle2,
+                              size: 10.5,
+                              color: Color(0xFF042619),
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              context.tr('selected_plan_badge'),
+                              style: const TextStyle(
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.3,
+                                color: Color(0xFF042619),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                else ...[
+                  if (shortDur.isNotEmpty)
+                    Text(
+                      shortDur,
+                      style: TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                        color: isDark ? const Color(0xFFA7F3D0) : const Color(0xFF065F46),
+                      ),
+                    ),
+                  const Spacer(),
                   Icon(LucideIcons.flame, size: 11, color: brandAccent.withValues(alpha: 0.85)),
+                ],
               ],
             ),
             const SizedBox(height: 5),
@@ -414,12 +470,23 @@ class HotDealsInlineSection extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 16.5,
                   fontWeight: FontWeight.w900,
-                  color: primaryText,
+                  color: isSelected ? Colors.white : primaryText,
                   height: 1.05,
                 ),
               ),
             ),
-            if (deal.planType.isNotEmpty)
+            if (isSelected && selectedSubtitle.isNotEmpty)
+              Text(
+                selectedSubtitle,
+                style: const TextStyle(
+                  fontSize: 9.2,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFFC7F2DB),
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              )
+            else if (!isSelected && deal.planType.isNotEmpty)
               Text(
                 deal.planType,
                 style: TextStyle(fontSize: 9.2, fontWeight: FontWeight.w600, color: secondaryText),
@@ -433,9 +500,9 @@ class HotDealsInlineSection extends StatelessWidget {
               child: Text(
                 _compactPrice(deal.price),
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w900,
-                  color: brandGreenText,
+                  color: isSelected ? AppColors.accentLime : brandGreenText,
                 ),
               ),
             ),

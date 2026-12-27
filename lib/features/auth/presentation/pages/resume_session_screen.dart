@@ -153,7 +153,7 @@ class _ResumeSessionScreenState extends State<ResumeSessionScreen> {
                   Text(
                     'PAYLENZE',
                     style: textTheme.headlineMedium?.copyWith(
-                      color: AppColors.primaryForest,
+                      color: isDark ? AppColors.accentLime : AppColors.primaryForest,
                       fontWeight: FontWeight.w900,
                       letterSpacing: 2.0,
                     ),
@@ -247,8 +247,8 @@ class _ResumeSessionScreenState extends State<ResumeSessionScreen> {
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(16),
-                        borderSide: const BorderSide(
-                          color: AppColors.primaryForest,
+                        borderSide: BorderSide(
+                          color: isDark ? AppColors.accentLime : AppColors.primaryForest,
                           width: 2,
                         ),
                       ),
@@ -306,13 +306,14 @@ class _ResumeSessionScreenState extends State<ResumeSessionScreen> {
                         BrandedLoadingOverlay.dismiss();
                       }
                     },
-                    child: const Text(
+                    child: Text(
                       'or login with another account',
                       style: TextStyle(
-                        color: AppColors.primaryForest,
+                        color: isDark ? AppColors.accentLime : AppColors.primaryForest,
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                         decoration: TextDecoration.underline,
+                        decorationColor: isDark ? AppColors.accentLime : AppColors.primaryForest,
                       ),
                     ),
                   ),

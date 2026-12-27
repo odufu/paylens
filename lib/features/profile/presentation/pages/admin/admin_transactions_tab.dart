@@ -69,6 +69,18 @@ class _AdminTransactionsTabState extends State<AdminTransactionsTab> {
     return '${l.day} ${months[l.month - 1]} ${l.year} • $h12:$min $amPm';
   }
 
+  bool _isAlreadyRefunded(Map<String, dynamic> tx) {
+    final subtitle = (tx['subtitle'] ?? '').toString().toLowerCase();
+    if (subtitle.contains('(refunded')) return true;
+    final ref = (tx['reference'] ?? '').toString().trim();
+    if (ref.isEmpty) return false;
+    return widget.systemTransactions.any((other) {
+      final otherRef = (other['reference'] ?? '').toString();
+      final otherVendorRef = (other['vendor_reference'] ?? '').toString().trim();
+      return otherRef.startsWith('REFUND-') && otherVendorRef == ref;
+    });
+  }
+
   Map<String, dynamic>? _findLinkedBudget(Map<String, dynamic> tx) {
     final vendorRef = (tx['vendor_reference'] ?? '').toString().trim();
     if (vendorRef.isEmpty) return null;
@@ -254,6 +266,16 @@ class _AdminTransactionsTabState extends State<AdminTransactionsTab> {
         comparator: (a, b) => (a['status'] ?? '').toString().compareTo((b['status'] ?? '').toString()),
         cellBuilder: (_, tx, __, pal) {
           final s = (tx['status'] ?? 'pending').toString().toLowerCase();
+          final refunded = _isAlreadyRefunded(tx);
+          final isCredit = ((tx['amount'] as num?)?.toDouble() ?? 0.0) > 0;
+          final isBudget = (tx['category'] ?? '').toString().toLowerCase() == 'budget';
+          final isRefundTx = (tx['reference'] ?? '').toString().startsWith('REFUND-');
+          if (refunded) {
+            return adminExcelPill('REFUNDED', pal.blueMuted);
+          }
+          if (s == 'failed' && !isCredit && !isBudget && !isRefundTx) {
+            return adminExcelPill('FAILED • REFUND', pal.redMuted);
+          }
           final color = s == 'success'
               ? pal.emerald
               : (s == 'pending'
@@ -475,14 +497,19 @@ class _AdminTransactionsTabState extends State<AdminTransactionsTab> {
     final isBudgetRow = categoryStr == 'budget';
     final linkedBudget = isBudgetRow ? _findLinkedBudget(tx) : null;
     final vendorRef = (tx['vendor_reference'] ?? '').toString().trim();
+    final isRefunded = _isAlreadyRefunded(tx);
+    final isRefundTx = (tx['reference'] ?? '').toString().startsWith('REFUND-');
     final statusStr = (tx['status'] ?? 'pending').toString().toLowerCase();
-    final statusColor = statusStr == 'success'
-        ? p.emerald
-        : (statusStr == 'pending'
-            ? p.amberMuted
-            : (statusStr == 'locked'
-                ? p.blueMuted
-                : (statusStr == 'cancelled' ? p.mutedColor : p.redMuted)));
+    final canRefund = !isBudgetRow && !isCredit && !isRefundTx && !isRefunded && statusStr != 'cancelled';
+    final statusColor = isRefunded
+        ? p.blueMuted
+        : (statusStr == 'success'
+            ? p.emerald
+            : (statusStr == 'pending'
+                ? p.amberMuted
+                : (statusStr == 'locked'
+                    ? p.blueMuted
+                    : (statusStr == 'cancelled' ? p.mutedColor : p.redMuted))));
 
     showDialog(
       context: context,
@@ -527,7 +554,18 @@ class _AdminTransactionsTabState extends State<AdminTransactionsTab> {
                   valueColor: isCredit ? p.emerald : p.redMuted,
                   bold: true,
                 ),
-                _modalRow('Status', statusStr.toUpperCase(), LucideIcons.info, p, valueColor: statusColor, bold: true),
+                _modalRow(
+                  'Status',
+                  isRefunded
+                      ? '${statusStr.toUpperCase()} (REFUNDED)'
+                      : (canRefund && statusStr == 'failed'
+                          ? 'FAILED (NOT REFUNDED)'
+                          : statusStr.toUpperCase()),
+                  LucideIcons.info,
+                  p,
+                  valueColor: statusColor,
+                  bold: true,
+                ),
                 _modalRow('Created At', _formatDate(tx['created_at']), LucideIcons.clock, p),
                 if (isBudgetRow) ...[
                   Container(
@@ -611,7 +649,7 @@ class _AdminTransactionsTabState extends State<AdminTransactionsTab> {
                         label: const Text('Requery Now'),
                         style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryForest, foregroundColor: Colors.white),
                       ),
-                    if (!isBudgetRow && !isCredit && statusStr != 'failed' && statusStr != 'cancelled') ...[
+                    if (canRefund) ...[
                       ElevatedButton.icon(
                         onPressed: () {
                           Navigator.pop(context);

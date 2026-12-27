@@ -1,6 +1,5 @@
 import 'package:get_it/get_it.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:mspay/core/constants/api_constants.dart';
 import 'package:mspay/features/auth/data/datasources/auth_remote_datasource.dart';
 import 'package:mspay/features/auth/data/repositories/auth_repository_impl.dart';
 import 'package:mspay/features/auth/domain/repositories/auth_repository.dart';

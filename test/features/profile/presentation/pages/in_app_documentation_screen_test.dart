@@ -14,16 +14,16 @@ void main() {
       await tester.pumpWidget(createWidgetUnderTest());
 
       expect(find.text('Developer API Docs'), findsOneWidget);
-      expect(find.text('Monnify'), findsOneWidget);
+      expect(find.text('Paystack'), findsOneWidget);
       expect(find.text('VTPass'), findsOneWidget);
       expect(find.text('Aimtoget'), findsOneWidget);
       expect(find.text('Security Rules'), findsOneWidget);
     });
 
-    testWidgets('displays Monnify content by default', (WidgetTester tester) async {
+    testWidgets('displays Paystack content by default', (WidgetTester tester) async {
       await tester.pumpWidget(createWidgetUnderTest());
 
-      expect(find.text('Monnify Wallet Services'), findsOneWidget);
+      expect(find.text('Paystack Wallet Services'), findsOneWidget);
       expect(find.textContaining('Handles instant virtual bank accounts'), findsOneWidget);
     });
 

@@ -313,6 +313,10 @@ class _CableTvScreenState extends State<CableTvScreen> {
           category: TransactionCategory.bills,
           errorReason: errorMsg,
           vendorReference: actualTransactionId,
+          skipTransactionInsert: purchaseResult.autoRefunded ||
+              purchaseResult.serverDebited ||
+              (purchaseResult.responseCode?.startsWith('HTTP_') == true),
+          existingTransactionId: purchaseResult.dbTransactionId,
         );
 
         if (mounted) {

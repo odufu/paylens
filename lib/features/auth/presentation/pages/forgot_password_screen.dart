@@ -253,7 +253,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(4),
                                 color: active
-                                    ? AppColors.primaryForest
+                                    ? (isDark ? AppColors.accentLime : AppColors.primaryForest)
                                     : (isDark ? Colors.white12 : Colors.grey.shade300),
                               ),
                             ),

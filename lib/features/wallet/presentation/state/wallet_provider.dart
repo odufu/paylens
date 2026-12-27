@@ -11,6 +11,7 @@ import 'package:mspay/core/services/supabase_service.dart';
 import 'package:mspay/features/wallet/data/models/transaction_model.dart';
 import 'package:mspay/features/wallet/data/models/beneficiary_model.dart';
 import 'package:mspay/features/wallet/data/models/budget_model.dart';
+import 'package:mspay/features/wallet/data/models/bonus_unlock_rule_model.dart';
 
 class WalletRecipientPreview {
   final bool found;
@@ -63,6 +64,17 @@ class WalletProvider extends ChangeNotifier {
   int _loyaltyPoints = 0; // Customer loyalty/reward points
   bool _kycVerified = false; // Is BVN verification completed?
   double _cashbackBalance = 0.00; // Customer cashback balance (LensPoints)
+  double _bonusBalance = 0.00; // Promotional locked bonus balance
+  List<BonusUnlockRuleModel> _bonusRules = [];
+  String _referralCode = '';
+  double _referralBonusAmount = 1000.0;
+  double _referralFundingPct = 0.1;
+  int _referralMaxFundings = 100;
+  int _referralsCount = 0;
+  double _referralCommissionEarned = 0.0;
+  bool _hasSeededTxStatus = false;
+  final Map<String, TransactionStatus> _seenTxStatus = {};
+  final List<TransactionModel> _pendingScheduledCelebrations = [];
   String? _lastTransferError;
   
   List<TransactionModel> _transactions = [];
@@ -74,6 +86,7 @@ class WalletProvider extends ChangeNotifier {
   Timer? _pendingPollTimer; // Background timer for auto-requerying pending transactions
   bool _isPollingPending = false;
   List<Map<String, dynamic>> _marketingBanners = [];
+  Map<String, String> _serviceIconUrls = {};
 
   double _electricityFee = 50.00;
   double _cableFee = 50.00;
@@ -123,6 +136,24 @@ class WalletProvider extends ChangeNotifier {
   // Getters
   double get balance => _balance;
   double get cashbackBalance => _cashbackBalance;
+  double get bonusBalance => _bonusBalance;
+  List<BonusUnlockRuleModel> get bonusRules => List.unmodifiable(_bonusRules);
+  String get referralCode => _referralCode;
+  String get referralLink =>
+      _referralCode.isNotEmpty ? 'https://paylenze.com/?ref=$_referralCode' : '';
+  double get referralBonusAmount => _referralBonusAmount;
+  double get referralFundingPct => _referralFundingPct;
+  int get referralMaxFundings => _referralMaxFundings;
+  int get referralsCount => _referralsCount;
+  double get referralCommissionEarned => _referralCommissionEarned;
+  List<BonusUnlockRuleModel> get uncelebratedBonusRules =>
+      _bonusRules.where((r) => r.needsCelebration).toList();
+  List<TransactionModel> consumeScheduledBillCelebrations() {
+    if (_pendingScheduledCelebrations.isEmpty) return const [];
+    final copy = List<TransactionModel>.from(_pendingScheduledCelebrations);
+    _pendingScheduledCelebrations.clear();
+    return copy;
+  }
   bool get isBalanceVisible => _isBalanceVisible;
   String get wemaAccountNumber => _paystackAccountNumber; // Backward compatibility alias
   String get sterlingAccountNumber => _kycVerified ? '8891827364' : 'Verify BVN to activate'; // Fallback Titan Trust account
@@ -271,6 +302,12 @@ class WalletProvider extends ChangeNotifier {
   List<BudgetModel> get budgets => _budgets;
   bool get isSyncing => _isSyncing;
   List<Map<String, dynamic>> get marketingBanners => _marketingBanners;
+  Map<String, String> get serviceIconUrls => _serviceIconUrls;
+
+  String? serviceIconUrl(String serviceKey) {
+    final url = _serviceIconUrls[serviceKey]?.trim();
+    return (url != null && url.isNotEmpty) ? url : null;
+  }
 
   double get availableBalance => _balance;
 
@@ -340,6 +377,29 @@ class WalletProvider extends ChangeNotifier {
           callback: (payload) {
             debugPrint('WalletProvider: Realtime budget event (${payload.eventType})');
             _scheduleRealtimeSync();
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'bonus_unlock_rules',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'profile_id',
+            value: uid,
+          ),
+          callback: (payload) {
+            debugPrint('WalletProvider: Realtime bonus rule event (${payload.eventType})');
+            _scheduleRealtimeSync();
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'service_icon_configs',
+          callback: (payload) {
+            debugPrint('WalletProvider: Realtime service icon update received');
+            fetchServiceIcons();
           },
         )
         .subscribe();
@@ -418,6 +478,7 @@ class WalletProvider extends ChangeNotifier {
 
     await fetchFeesConfig();
     await fetchMarketingBanners();
+    await fetchServiceIcons();
 
     if (_userId != null) {
       await _syncWithSupabase();
@@ -442,20 +503,17 @@ class WalletProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Fetches platform-wide fees configuration from Supabase table
+  /// Fetches platform-wide public fees configuration via safe RPC (no internal commission columns exposed).
   Future<void> fetchFeesConfig() async {
     try {
-      final config = await SupabaseService.client
-          .from('fees_config')
-          .select()
-          .eq('id', 'main')
-          .maybeSingle();
+      final raw = await SupabaseService.client.rpc('get_public_fees_config');
+      final config = raw is Map ? Map<String, dynamic>.from(raw) : null;
 
-      if (config != null) {
-        _electricityFee = (config['electricity_fee'] as num).toDouble();
-        _cableFee = (config['cable_fee'] as num).toDouble();
-        _transferFee = (config['transfer_fee'] as num).toDouble();
-        _pointsRate = (config['points_rate'] as num).toDouble();
+      if (config != null && config.isNotEmpty) {
+        _electricityFee = (config['electricity_fee'] as num? ?? _electricityFee).toDouble();
+        _cableFee = (config['cable_fee'] as num? ?? _cableFee).toDouble();
+        _transferFee = (config['transfer_fee'] as num? ?? _transferFee).toDouble();
+        _pointsRate = (config['points_rate'] as num? ?? _pointsRate).toDouble();
 
         _airtimeMarkupPercent = (config['airtime_markup_percent'] as num? ?? 0.0).toDouble();
         _airtimeMarkupFlat = (config['airtime_markup_flat'] as num? ?? 0.0).toDouble();
@@ -466,31 +524,6 @@ class WalletProvider extends ChangeNotifier {
         _electricityMarkupPercent = (config['electricity_markup_percent'] as num? ?? 0.0).toDouble();
         _electricityMarkupFlat = (config['electricity_markup_flat'] as num? ?? 0.0).toDouble();
 
-        _airtimeMtnTotalComm = (config['airtime_mtn_total_comm'] as num? ?? 3.0).toDouble();
-        _airtimeMtnAdminShare = (config['airtime_mtn_admin_share'] as num? ?? 2.0).toDouble();
-        _airtimeGloTotalComm = (config['airtime_glo_total_comm'] as num? ?? 8.0).toDouble();
-        _airtimeGloAdminShare = (config['airtime_glo_admin_share'] as num? ?? 5.0).toDouble();
-        _airtime9mobileTotalComm = (config['airtime_9mobile_total_comm'] as num? ?? 7.0).toDouble();
-        _airtime9mobileAdminShare = (config['airtime_9mobile_admin_share'] as num? ?? 4.0).toDouble();
-        _airtimeAirtelTotalComm = (config['airtime_airtel_total_comm'] as num? ?? 3.0).toDouble();
-        _airtimeAirtelAdminShare = (config['airtime_airtel_admin_share'] as num? ?? 2.0).toDouble();
-
-        _dataMtnTotalComm = (config['data_mtn_total_comm'] as num? ?? 3.0).toDouble();
-        _dataMtnAdminShare = (config['data_mtn_admin_share'] as num? ?? 2.0).toDouble();
-        _dataGloTotalComm = (config['data_glo_total_comm'] as num? ?? 4.5).toDouble();
-        _dataGloAdminShare = (config['data_glo_admin_share'] as num? ?? 3.0).toDouble();
-        _data9mobileTotalComm = (config['data_9mobile_total_comm'] as num? ?? 7.0).toDouble();
-        _data9mobileAdminShare = (config['data_9mobile_admin_share'] as num? ?? 4.0).toDouble();
-        _dataAirtelTotalComm = (config['data_airtel_total_comm'] as num? ?? 3.0).toDouble();
-        _dataAirtelAdminShare = (config['data_airtel_admin_share'] as num? ?? 2.0).toDouble();
-
-        _electricityTotalComm = (config['electricity_total_comm'] as num? ?? 0.01).toDouble();
-        _electricityAdminShare = (config['electricity_admin_share'] as num? ?? 0.005).toDouble();
-
-        _cableTotalComm = (config['cable_total_comm'] as num? ?? 0.0).toDouble();
-        _cableAdminShare = (config['cable_admin_share'] as num? ?? 0.0).toDouble();
-
-        _disbursementProviderFee = (config['disbursement_provider_fee'] as num? ?? 100.0).toDouble();
         _disbursementBusinessFee = (config['disbursement_business_fee'] as num? ?? 10.0).toDouble();
         _disbursementAccountHolderFee = (config['disbursement_account_holder_fee'] as num? ?? 10.0).toDouble();
         _budgetUnlockFeePct = (config['budget_unlock_fee_pct'] as num? ?? 0.0).toDouble();
@@ -502,7 +535,7 @@ class WalletProvider extends ChangeNotifier {
       }
       await PricingService.refresh();
     } catch (e) {
-      debugPrint('Failed to fetch fees config: $e. Using default local values.');
+      debugPrint('Failed to fetch public fees config: $e. Using default local values.');
     }
   }
 
@@ -522,6 +555,8 @@ class WalletProvider extends ChangeNotifier {
       if (profile != null) {
         _balance = (profile['wallet_balance'] as num).toDouble();
         _cashbackBalance = ((profile['cashback_balance'] ?? 0.0) as num).toDouble();
+        _bonusBalance = ((profile['bonus_balance'] ?? 0.0) as num).toDouble();
+        _referralCode = (profile['referral_code'] ?? '').toString().toUpperCase();
         _loyaltyPoints = (profile['loyalty_points'] ?? 0) as int;
         _kycVerified = (profile['kyc_verified'] ?? false) as bool;
         
@@ -575,6 +610,34 @@ class WalletProvider extends ChangeNotifier {
           vendorReference: row['vendor_reference']?.toString(),
         );
       }).toList();
+
+      // Detect newly completed scheduled/budget bill executions for confetti overlay
+      if (!_hasSeededTxStatus) {
+        for (final tx in _transactions) {
+          _seenTxStatus[tx.id] = tx.status;
+        }
+        _hasSeededTxStatus = true;
+      } else {
+        for (final tx in _transactions) {
+          final prev = _seenTxStatus[tx.id];
+          _seenTxStatus[tx.id] = tx.status;
+          final justSucceeded = tx.status == TransactionStatus.success && prev != TransactionStatus.success;
+          if (!justSucceeded) continue;
+          final titleL = tx.title.toLowerCase();
+          final subL = tx.subtitle.toLowerCase();
+          final isScheduledBill = tx.category == TransactionCategory.budget ||
+              titleL.contains('scheduled') ||
+              titleL.contains('auto ') ||
+              titleL.contains('recurring') ||
+              subL.contains('budget vending') ||
+              subL.contains('scheduled') ||
+              subL.contains('bulk run') ||
+              subL.contains('auto-exec');
+          if (isScheduledBill && tx.amount < 0) {
+            _pendingScheduledCelebrations.add(tx);
+          }
+        }
+      }
     } catch (e) {
       debugPrint('Error syncing transactions from Supabase: $e');
     }
@@ -613,6 +676,48 @@ class WalletProvider extends ChangeNotifier {
       }).toList();
     } catch (e) {
       debugPrint('Error syncing budgets from Supabase: $e');
+    }
+
+    // 4b. Fetch Bonus Unlock Rules
+    try {
+      final ruleData = await SupabaseService.client
+          .from('bonus_unlock_rules')
+          .select()
+          .eq('profile_id', uid)
+          .order('tier_order', ascending: true)
+          .order('created_at', ascending: true);
+
+      _bonusRules = (ruleData as List)
+          .map((row) => BonusUnlockRuleModel.fromJson(Map<String, dynamic>.from(row)))
+          .toList();
+    } catch (e) {
+      debugPrint('Error syncing bonus_unlock_rules from Supabase: $e');
+    }
+
+    // 4c. Fetch Referral Config & Stats
+    try {
+      final refCfg = await SupabaseService.client
+          .from('referral_config')
+          .select('bonus_per_referral, funding_commission_pct, max_rewarded_fundings')
+          .eq('id', 'main')
+          .maybeSingle();
+      if (refCfg != null) {
+        _referralBonusAmount = (refCfg['bonus_per_referral'] as num?)?.toDouble() ?? 1000.0;
+        _referralFundingPct = (refCfg['funding_commission_pct'] as num?)?.toDouble() ?? 0.1;
+        _referralMaxFundings = (refCfg['max_rewarded_fundings'] as num?)?.toInt() ?? 100;
+      }
+      final refRows = await SupabaseService.client
+          .from('referrals')
+          .select('commission_earned')
+          .eq('referrer_id', uid);
+      final list = List<Map<String, dynamic>>.from(refRows);
+      _referralsCount = list.length;
+      _referralCommissionEarned = list.fold<double>(
+        0.0,
+        (s, r) => s + ((r['commission_earned'] as num?)?.toDouble() ?? 0.0),
+      );
+    } catch (e) {
+      debugPrint('Error syncing referrals from Supabase: $e');
     }
 
     // Ensure background auto-poll starts whenever any pending bill with a vendor_ref exists
@@ -960,8 +1065,8 @@ class WalletProvider extends ChangeNotifier {
     String? budgetId,
     double cashbackApplied = 0.0,
   }) async {
-    if (!isBudgetExecution && (_balance + _cashbackBalance) < amount) return false;
     final uid = _userId;
+    if (uid == null && !isBudgetExecution && (_balance + _cashbackBalance) < amount) return false;
     final reference = '${gateway == 'ClubKonnect' ? 'CK' : 'VTP'}-${_uuid.v4().substring(0, 8).toUpperCase()}';
 
     if (uid != null) {
@@ -1038,37 +1143,45 @@ class WalletProvider extends ChangeNotifier {
     required String errorReason,
     String gateway = 'ClubKonnect',
     String? vendorReference,
+    bool skipTransactionInsert = false,
+    String? existingTransactionId,
   }) async {
     final uid = _userId;
-    final txId = _uuid.v4();
+    final txId = (existingTransactionId != null && existingTransactionId.isNotEmpty)
+        ? existingTransactionId
+        : _uuid.v4();
     final reference = '${gateway == 'ClubKonnect' ? 'CK' : 'VTP'}-FAIL-${_uuid.v4().substring(0, 8).toUpperCase()}';
     final ticketId = '#TKT-${(10000 + (_uuid.v4().hashCode % 90000)).abs()}';
 
     if (uid != null) {
       try {
-        // 1. Insert failed transaction record (do NOT deduct balance!)
-        final Map<String, dynamic> insertData = {
-          'id': txId,
-          'profile_id': uid,
-          'title': serviceName,
-          'subtitle': '$billDetails (Failed: $errorReason)',
-          'amount': -amount,
-          'category': category.name,
-          'status': 'failed',
-          'reference': reference,
-          'provider': gateway,
-        };
-        if (vendorReference != null) {
-          insertData['vendor_reference'] = vendorReference;
-        }
+        // 1. Insert failed transaction record ONLY if server didn't already record & auto-reverse it
+        if (!skipTransactionInsert) {
+          final Map<String, dynamic> insertData = {
+            'id': txId,
+            'profile_id': uid,
+            'title': serviceName,
+            'subtitle': '$billDetails (Failed: $errorReason)',
+            'amount': -amount,
+            'category': category.name,
+            'status': 'failed',
+            'reference': reference,
+            'provider': gateway,
+          };
+          if (vendorReference != null) {
+            insertData['vendor_reference'] = vendorReference;
+          }
 
-        await SupabaseService.client.from('transactions').insert(insertData);
+          await SupabaseService.client.from('transactions').insert(insertData);
+        }
 
         // 2. Insert Support Ticket referencing the failed transaction
         await SupabaseService.client.from('support_tickets').insert({
           'id': ticketId,
           'profile_id': uid,
-          'transaction_id': txId,
+          'transaction_id': (skipTransactionInsert && (existingTransactionId == null || existingTransactionId.isEmpty))
+              ? null
+              : txId,
           'title': 'Failed $serviceName',
           'description': 'Automated Ticket: Attempted to pay ₦$amount for $billDetails. API returned error: "$errorReason".',
           'status': 'escalated',
@@ -1117,8 +1230,8 @@ class WalletProvider extends ChangeNotifier {
     String? budgetId,
     double cashbackApplied = 0.0,
   }) async {
-    if (!isBudgetExecution && (_balance + _cashbackBalance) < amount) return null;
     final uid = _userId;
+    if (uid == null && !isBudgetExecution && (_balance + _cashbackBalance) < amount) return null;
     final txId = _uuid.v4();
     final reference = '${gateway == 'ClubKonnect' ? 'CK' : 'VTP'}-PEND-${_uuid.v4().substring(0, 8).toUpperCase()}';
     final ticketId = '#TKT-${(10000 + (_uuid.v4().hashCode % 90000)).abs()}';
@@ -1362,6 +1475,91 @@ class WalletProvider extends ChangeNotifier {
     }
   }
 
+  /// Fetches admin-configured animated GIF / custom icon URLs for the 8 Home services.
+  /// Defaults gracefully to empty map (original Lucide icons) if offline or unset.
+  Future<void> fetchServiceIcons() async {
+    try {
+      final rows = await SupabaseService.client
+          .from('service_icon_configs')
+          .select('service_key, icon_url, is_active');
+      final next = <String, String>{};
+      for (final row in (rows as List)) {
+        final key = (row['service_key'] ?? '').toString().trim();
+        final url = (row['icon_url'] ?? '').toString().trim();
+        final active = row['is_active'] != false;
+        if (key.isNotEmpty && active && url.isNotEmpty) {
+          next[key] = url;
+        }
+      }
+      _serviceIconUrls = next;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('service_icon_urls_json', jsonEncode(next));
+      } catch (_) {}
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Failed to fetch service_icon_configs: $e');
+      if (_serviceIconUrls.isEmpty) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final raw = prefs.getString('service_icon_urls_json');
+          if (raw != null && raw.isNotEmpty) {
+            final decoded = jsonDecode(raw) as Map<String, dynamic>;
+            _serviceIconUrls = decoded.map((k, v) => MapEntry(k, v.toString()));
+            notifyListeners();
+          }
+        } catch (_) {}
+      }
+    }
+  }
+
+  /// Uploads an animated GIF / PNG / WebP / JPG service icon (max 5 MB) to `marketing/service_icons/`.
+  Future<String?> uploadServiceIconImage(
+    String serviceKey,
+    Uint8List bytes,
+    String extension,
+  ) async {
+    try {
+      final ext = extension.toLowerCase();
+      final cleanExt = ['gif', 'png', 'jpg', 'jpeg', 'webp'].contains(ext) ? ext : 'gif';
+      final contentType = cleanExt == 'gif'
+          ? 'image/gif'
+          : (cleanExt == 'png'
+              ? 'image/png'
+              : (cleanExt == 'webp' ? 'image/webp' : 'image/jpeg'));
+      final fileName = 'service_icons/${serviceKey}_${DateTime.now().millisecondsSinceEpoch}.$cleanExt';
+      await SupabaseService.client.storage.from('marketing').uploadBinary(
+            fileName,
+            bytes,
+            fileOptions: FileOptions(contentType: contentType, upsert: false),
+          );
+      return SupabaseService.client.storage.from('marketing').getPublicUrl(fileName);
+    } catch (e) {
+      debugPrint('Failed to upload service icon: $e');
+      return null;
+    }
+  }
+
+  /// Saves (or resets with null/empty) a custom GIF/image URL for a Home service icon.
+  Future<bool> updateServiceIcon(String serviceKey, String? iconUrl) async {
+    try {
+      final trimmed = iconUrl?.trim();
+      final cleanUrl = (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+      await SupabaseService.client.from('service_icon_configs').upsert({
+        'service_key': serviceKey,
+        'icon_url': cleanUrl,
+        'is_active': true,
+        'updated_by': _userId,
+        'updated_at': DateTime.now().toIso8601String(),
+      });
+      await fetchServiceIcons();
+      return true;
+    } catch (e) {
+      debugPrint('Failed to update service icon ($serviceKey): $e');
+      return false;
+    }
+  }
+
   // --- LOCAL FALLBACK STATE PERSISTENCE ---
 
   Future<void> _loadLocalState() async {
@@ -1469,6 +1667,61 @@ class WalletProvider extends ChangeNotifier {
       BeneficiaryModel(id: 'b3', name: 'Fatima Musa', accountNumber: '3029182736', bankName: 'Access Bank', initials: 'FM'),
       BeneficiaryModel(id: 'b4', name: 'Adekunle Alao', accountNumber: '1092837461', bankName: 'UBA', initials: 'AA'),
     ];
+  }
+
+  Future<void> fetchBonusRules() async {
+    final uid = _userId;
+    if (uid == null) return;
+    try {
+      final ruleData = await SupabaseService.client
+          .from('bonus_unlock_rules')
+          .select()
+          .eq('profile_id', uid)
+          .order('tier_order', ascending: true)
+          .order('created_at', ascending: true);
+
+      _bonusRules = (ruleData as List)
+          .map((row) => BonusUnlockRuleModel.fromJson(Map<String, dynamic>.from(row)))
+          .toList();
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Error fetching bonus_unlock_rules: $e');
+    }
+  }
+
+  Future<void> markBonusRulesCelebrated(List<String> ruleIds) async {
+    if (ruleIds.isEmpty) return;
+    final now = DateTime.now();
+    _bonusRules = _bonusRules.map((r) {
+      if (ruleIds.contains(r.id)) {
+        return BonusUnlockRuleModel(
+          id: r.id,
+          title: r.title,
+          bonusGranted: r.bonusGranted,
+          ruleType: r.ruleType,
+          actionType: r.actionType,
+          category: r.category,
+          tierOrder: r.tierOrder,
+          targetAmount: r.targetAmount,
+          currentAmount: r.currentAmount,
+          unlockAmount: r.unlockAmount,
+          unlockedActual: r.unlockedActual,
+          status: r.status,
+          completedAt: r.completedAt,
+          celebratedAt: now,
+          notes: r.notes,
+        );
+      }
+      return r;
+    }).toList();
+    notifyListeners();
+    try {
+      await SupabaseService.client.rpc('mark_bonus_rules_celebrated', params: {
+        'p_rule_ids': ruleIds,
+      });
+    } catch (e) {
+      debugPrint('mark_bonus_rules_celebrated failed: $e');
+    }
   }
 
   /// Creates a locked budget for a specific service

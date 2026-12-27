@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -10,12 +12,15 @@ import 'package:mspay/features/profile/presentation/pages/support_console_screen
 import 'package:mspay/features/dashboard/presentation/pages/dashboard_screen.dart';
 import 'package:mspay/features/wallet/presentation/pages/fund_wallet_screen.dart';
 import 'package:mspay/features/wallet/presentation/pages/budget_screen.dart';
-import 'package:mspay/features/utilities/presentation/pages/airtime_data_screen.dart';
 import 'package:mspay/features/wallet/presentation/pages/transaction_history_screen.dart';
 import 'package:mspay/features/chatbot/presentation/pages/chatbot_screen.dart';
 import 'package:mspay/features/profile/presentation/pages/profile_screen.dart';
-import 'package:mspay/core/presentation/pages/coming_soon_screen.dart';
 import 'package:mspay/features/chatbot/presentation/state/chat_provider.dart';
+import 'package:mspay/features/wallet/presentation/state/wallet_provider.dart';
+import 'package:mspay/features/wallet/presentation/widgets/bonus_unlock_celebration_modal.dart';
+import 'package:mspay/features/wallet/presentation/widgets/bonus_guide_sheet.dart';
+import 'package:mspay/features/wallet/data/models/bonus_unlock_rule_model.dart';
+import 'package:mspay/core/utils/currency_formatter.dart';
 
 class MainNavigationHolder extends StatefulWidget {
   const MainNavigationHolder({super.key});
@@ -28,10 +33,103 @@ class MainNavigationHolderState extends State<MainNavigationHolder> {
   int _currentIndex = 0;
   int _budgetTourRequestId = 0;
   bool _isSideNavCollapsed = false;
+  WalletProvider? _walletProviderRef;
+  Timer? _bonusCelebrationTimer;
+  Timer? _scheduledCelebrationTimer;
+  Timer? _bonusHintBannerTimer;
+  bool _shownBonusHintBanner = false;
+  final Set<String> _scheduledBonusRuleIds = {};
+  bool _isShowingCelebration = false;
+  final math.Random _rng = math.Random();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _walletProviderRef = context.read<WalletProvider>();
+      _walletProviderRef?.addListener(_onWalletChanged);
+      _onWalletChanged();
+      // Quiet, non-blocking referral & bonus hint banner once per session (after initial welcome settles)
+      _bonusHintBannerTimer = Timer(const Duration(seconds: 7), () {
+        if (!mounted || _shownBonusHintBanner || _isShowingCelebration) return;
+        final wp = _walletProviderRef;
+        if (wp == null) return;
+        _shownBonusHintBanner = true;
+        final firstName = BonusUnlockRuleModel.firstNameFrom(
+          context.read<AuthProvider>().userFullName,
+        );
+        BonusGuideSheet.showQuietBanner(context, wp, customerName: firstName);
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _bonusCelebrationTimer?.cancel();
+    _scheduledCelebrationTimer?.cancel();
+    _bonusHintBannerTimer?.cancel();
+    _walletProviderRef?.removeListener(_onWalletChanged);
+    super.dispose();
+  }
+
+  void _onWalletChanged() {
+    if (!mounted) return;
+    final wp = _walletProviderRef;
+    if (wp == null) return;
+
+    // 1. Bonus unlock celebration — random delay 2.5s to 7.5s (< 10s) so it never collides with receipt modal
+    final pendingBonus = wp.uncelebratedBonusRules
+        .where((r) => !_scheduledBonusRuleIds.contains(r.id))
+        .toList();
+    if (pendingBonus.isNotEmpty) {
+      final ids = pendingBonus.map((r) => r.id).toList();
+      _scheduledBonusRuleIds.addAll(ids);
+      final delayMs = 2500 + _rng.nextInt(5001); // 2.5s – 7.5s
+      _bonusCelebrationTimer?.cancel();
+      _bonusCelebrationTimer = Timer(Duration(milliseconds: delayMs), () async {
+        if (!mounted) return;
+        final overlay = Overlay.maybeOf(context, rootOverlay: true);
+        if (overlay == null) return;
+        _isShowingCelebration = true;
+        final firstName = BonusUnlockRuleModel.firstNameFrom(
+          context.read<AuthProvider>().userFullName,
+        );
+        await BonusUnlockCelebrationModal.showOverlay(
+          overlay,
+          completedRules: pendingBonus,
+          customerName: firstName,
+        );
+        await wp.markBonusRulesCelebrated(ids);
+        _isShowingCelebration = false;
+      });
+    }
+
+    // 2. Scheduled bill execution success celebration — random delay 1.5s to 4.5s
+    final scheduledTxns = wp.consumeScheduledBillCelebrations();
+    if (scheduledTxns.isNotEmpty && !_isShowingCelebration) {
+      final tx = scheduledTxns.first;
+      final delayMs = 1500 + _rng.nextInt(3001); // 1.5s – 4.5s
+      _scheduledCelebrationTimer?.cancel();
+      _scheduledCelebrationTimer = Timer(Duration(milliseconds: delayMs), () async {
+        if (!mounted) return;
+        final overlay = Overlay.maybeOf(context, rootOverlay: true);
+        if (overlay == null) return;
+        _isShowingCelebration = true;
+        final firstName = BonusUnlockRuleModel.firstNameFrom(
+          context.read<AuthProvider>().userFullName,
+        );
+        await BonusUnlockCelebrationModal.showOverlay(
+          overlay,
+          customerName: firstName,
+          customHeading: context.trRead('sched_celeb_heading', {'name': firstName}),
+          customSubtitle: context.trRead('sched_celeb_sub'),
+          customAmountLabel: CurrencyFormatter.format(tx.amount.abs()),
+          customFooterLabel: tx.title,
+        );
+        _isShowingCelebration = false;
+      });
+    }
   }
 
   void onTabSelected(int index) {

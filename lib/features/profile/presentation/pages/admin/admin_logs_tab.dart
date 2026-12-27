@@ -481,7 +481,7 @@ class _AdminLogsTabState extends State<AdminLogsTab> {
                   physics: const NeverScrollableScrollPhysics(),
                   crossAxisSpacing: 8,
                   mainAxisSpacing: 8,
-                  mainAxisExtent: 74,
+                  mainAxisExtent: 86,
                   children: cards,
                 );
               }
@@ -489,7 +489,7 @@ class _AdminLogsTabState extends State<AdminLogsTab> {
                 children: [
                   for (int i = 0; i < cards.length; i++) ...[
                     if (i > 0) const SizedBox(width: 10),
-                    Expanded(child: SizedBox(height: 76, child: cards[i])),
+                    Expanded(child: SizedBox(height: 86, child: cards[i])),
                   ],
                 ],
               );

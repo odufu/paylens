@@ -155,7 +155,17 @@ class _ServiceMeta {
 
 class BulkSubscriptionScreen extends StatefulWidget {
   final bool autoStartTour;
-  const BulkSubscriptionScreen({super.key, this.autoStartTour = true});
+  final String? initialServiceType;
+  final String? initialListId;
+  final bool? initialScheduleEnabled;
+
+  const BulkSubscriptionScreen({
+    super.key,
+    this.autoStartTour = true,
+    this.initialServiceType,
+    this.initialListId,
+    this.initialScheduleEnabled,
+  });
 
   @override
   State<BulkSubscriptionScreen> createState() => _BulkSubscriptionScreenState();
@@ -611,6 +621,28 @@ class _BulkSubscriptionScreenState extends State<BulkSubscriptionScreen> {
       if (mounted && !_draftLoaded) {
         setState(() => _draftLoaded = true);
       }
+    }
+
+    // Apply explicit navigation pre-selection (e.g. from Company Console Beneficiaries tab)
+    if (mounted && (widget.initialServiceType != null || widget.initialListId != null || widget.initialScheduleEnabled != null)) {
+      final wantedService = widget.initialServiceType;
+      final validSvc = wantedService != null && _services.any((s) => s.name == wantedService)
+          ? wantedService
+          : _serviceType;
+      final providersForSvc = _providersByService[validSvc] ?? _providersByService['Airtime']!;
+      setState(() {
+        _serviceType = validSvc;
+        if (!providersForSvc.any((p) => p.code == _providerCode)) {
+          _providerCode = providersForSvc.first.code;
+        }
+        if (widget.initialListId != null && widget.initialListId!.isNotEmpty) {
+          _selectedListId = widget.initialListId;
+        }
+        if (widget.initialScheduleEnabled != null) {
+          _scheduleEnabled = widget.initialScheduleEnabled!;
+        }
+      });
+      shouldFetchPackages = _serviceMeta.hasPackages;
     }
 
     if (shouldFetchPackages && mounted) {

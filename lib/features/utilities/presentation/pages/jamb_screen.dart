@@ -283,6 +283,10 @@ class _JambScreenState extends State<JambScreen> {
           category: TransactionCategory.bills,
           errorReason: errorMsg,
           vendorReference: actualTransactionId,
+          skipTransactionInsert: purchaseResult.autoRefunded ||
+              purchaseResult.serverDebited ||
+              (purchaseResult.responseCode?.startsWith('HTTP_') == true),
+          existingTransactionId: purchaseResult.dbTransactionId,
         );
 
         if (mounted) {

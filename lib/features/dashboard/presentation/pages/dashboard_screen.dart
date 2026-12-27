@@ -20,7 +20,9 @@ import 'package:mspay/features/wallet/presentation/state/wallet_provider.dart';
 import 'package:mspay/features/wallet/data/models/transaction_model.dart';
 import 'package:mspay/features/wallet/presentation/pages/transfer_screen.dart';
 import 'package:mspay/features/wallet/presentation/pages/transaction_history_screen.dart';
+import 'package:mspay/features/wallet/presentation/pages/transaction_receipt_screen.dart';
 import 'package:mspay/features/wallet/presentation/pages/budget_screen.dart';
+import 'package:mspay/features/wallet/presentation/widgets/bonus_rules_modal.dart';
 import 'package:mspay/features/utilities/presentation/pages/airtime_data_screen.dart';
 import 'package:mspay/features/utilities/presentation/pages/electricity_screen.dart';
 import 'package:mspay/features/utilities/presentation/pages/cable_tv_screen.dart';
@@ -28,7 +30,6 @@ import 'package:mspay/features/utilities/presentation/pages/betting_screen.dart'
 import 'package:mspay/features/utilities/presentation/pages/waec_screen.dart';
 import 'package:mspay/features/utilities/presentation/pages/jamb_screen.dart';
 import 'package:mspay/features/dashboard/presentation/pages/main_navigation_holder.dart';
-import 'package:mspay/features/utilities/presentation/pages/airtime_to_cash_screen.dart';
 import 'package:mspay/features/utilities/presentation/pages/bulk_disburser_screen.dart';
 import 'package:mspay/features/notifications/presentation/pages/notification_screen.dart';
 import 'package:mspay/features/notifications/presentation/state/notification_provider.dart';
@@ -80,6 +81,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _coachmarkTimer = Timer(const Duration(milliseconds: 650), () {
         if (!mounted) return;
+        final auth = Provider.of<AuthProvider>(context, listen: false);
+        if (auth.isAdmin || auth.isSupport) return;
         final isDesktop = MediaQuery.of(context).size.width >= 900;
         final targetKey = isDesktop ? _desktopLangKey : _mobileLangKey;
         CoachmarkModal.show(
@@ -112,6 +115,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void dispose() {
     _sliderTimer?.cancel();
     _coachmarkTimer?.cancel();
+    if (CoachmarkModal.activeTipId == 'home_language_selector') {
+      CoachmarkModal.dismissActive(markSessionDismissed: false, defer: true);
+    }
     _pageController.dispose();
     super.dispose();
   }
@@ -119,6 +125,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void _startSliderTimer() {
     _sliderTimer?.cancel();
     _sliderTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
       final provider = Provider.of<WalletProvider>(context, listen: false);
       final langCode = Provider.of<LocaleProvider>(context, listen: false).code;
       final banners = provider.bannersForLanguage(langCode);
@@ -511,6 +521,92 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 ),
                               ),
                             ),
+                            const SizedBox(height: 8),
+                            // Bonus Balance Pill (tap to open unlock rules & progress bars)
+                            InkWell(
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: () => BonusRulesModal.show(
+                                context,
+                                bonusBalance: walletProvider.bonusBalance,
+                                cashbackBalance: walletProvider.cashbackBalance,
+                                rules: walletProvider.bonusRules,
+                                isBalanceVisible: walletProvider.isBalanceVisible,
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.06),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: AppColors.accentLime.withValues(alpha: 0.28),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 34,
+                                      height: 34,
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primaryForest,
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: AppColors.accentLime.withValues(alpha: 0.45),
+                                        ),
+                                      ),
+                                      child: const Icon(
+                                        LucideIcons.gift,
+                                        color: AppColors.accentLime,
+                                        size: 17,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            context.tr('bonus_balance'),
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          Text(
+                                            walletProvider.bonusRules.any((r) => r.status == 'active')
+                                                ? '${walletProvider.bonusRules.where((r) => r.status == 'active').length} active unlock task(s)'
+                                                : context.tr('bonus_subtitle'),
+                                            style: TextStyle(
+                                              color: Colors.white.withValues(alpha: 0.68),
+                                              fontSize: 10.5,
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      walletProvider.isBalanceVisible
+                                          ? CurrencyFormatter.format(walletProvider.bonusBalance)
+                                          : '₦ ••••',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
+                                        fontFeatures: [FontFeature.tabularFigures()],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      LucideIcons.chevronRight,
+                                      color: AppColors.accentLime.withValues(alpha: 0.85),
+                                      size: 15,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -789,6 +885,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     icon: LucideIcons.lock,
                                     label: context.tr('svc_budgeting'),
                                     color: const Color(0xFF10B981),
+                                    customIconUrl: walletProvider.serviceIconUrl('budgeting'),
                                     seedOffset: 1,
                                     onTap: () => Navigator.of(context).push(
                                       MaterialPageRoute(
@@ -803,6 +900,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     icon: LucideIcons.layers,
                                     label: context.tr('svc_bulk_sub'),
                                     color: const Color(0xFF14B8A6),
+                                    customIconUrl: walletProvider.serviceIconUrl('bulk_sub'),
                                     seedOffset: 2,
                                     onTap: () => Navigator.of(context).push(
                                       MaterialPageRoute(
@@ -816,6 +914,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     icon: LucideIcons.smartphone,
                                     label: context.tr('svc_airtime'),
                                     color: const Color(0xFF22C55E),
+                                    customIconUrl: walletProvider.serviceIconUrl('airtime'),
                                     onTap: () => Navigator.of(context).push(
                                       MaterialPageRoute(
                                         builder: (_) => const AirtimeDataScreen(
@@ -829,6 +928,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     icon: LucideIcons.barChart2,
                                     label: context.tr('svc_data'),
                                     color: const Color(0xFF4285F4),
+                                    customIconUrl: walletProvider.serviceIconUrl('data'),
                                     onTap: () => Navigator.of(context).push(
                                       MaterialPageRoute(
                                         builder: (_) => const AirtimeDataScreen(
@@ -849,6 +949,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     icon: LucideIcons.zap,
                                     label: context.tr('svc_electricity'),
                                     color: const Color(0xFFF4B400),
+                                    customIconUrl: walletProvider.serviceIconUrl('electricity'),
                                     onTap: () => Navigator.of(context).push(
                                       MaterialPageRoute(
                                         builder: (_) =>
@@ -861,6 +962,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     icon: LucideIcons.tv,
                                     label: context.tr('svc_cable'),
                                     color: const Color(0xFFEF4444),
+                                    customIconUrl: walletProvider.serviceIconUrl('cable_tv'),
                                     onTap: () => Navigator.of(context).push(
                                       MaterialPageRoute(
                                         builder: (_) => const CableTvScreen(),
@@ -872,6 +974,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     icon: LucideIcons.gamepad2,
                                     label: context.tr('svc_betting'),
                                     color: const Color(0xFFA855F7),
+                                    customIconUrl: walletProvider.serviceIconUrl('betting'),
                                     onTap: () => Navigator.of(context).push(
                                       MaterialPageRoute(
                                         builder: (_) => const BettingScreen(),
@@ -883,6 +986,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     icon: LucideIcons.graduationCap,
                                     label: context.tr('svc_academic'),
                                     color: const Color(0xFFF97316),
+                                    customIconUrl: walletProvider.serviceIconUrl('academic'),
                                     onTap: () =>
                                         _showAcademicPickerModal(context),
                                   ),
@@ -1460,8 +1564,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required String label,
     required Color color,
     required VoidCallback onTap,
+    String? customIconUrl,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hasCustom = customIconUrl != null && customIconUrl.isNotEmpty;
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
@@ -1480,7 +1586,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   width: 1.5,
                 ),
               ),
-              child: Center(child: Icon(icon, color: color, size: 20)),
+              child: hasCustom
+                  ? ClipOval(
+                      child: Image.network(
+                        customIconUrl,
+                        width: 45,
+                        height: 45,
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
+                        errorBuilder: (_, _, _) =>
+                            Center(child: Icon(icon, color: color, size: 20)),
+                      ),
+                    )
+                  : Center(child: Icon(icon, color: color, size: 20)),
             ),
             const SizedBox(height: 8),
             Text(
@@ -1553,106 +1671,121 @@ class _DashboardScreenState extends State<DashboardScreen> {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     final dateLabel = '${tx.date.day} ${months[tx.date.month - 1]}';
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
         color: isDark ? const Color(0xFF1C2029) : const Color(0xFFF6F9F7),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isDark ? const Color(0xFF262B36) : const Color(0xFFEAF0EC),
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
-            child: Icon(itemIcon, color: iconColor, size: 18),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: isDark ? const Color(0xFF262B36) : const Color(0xFFEAF0EC),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => TransactionReceiptScreen(transaction: tx),
+              ),
+            );
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            child: Row(
               children: [
-                Text(
-                  tx.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    color: isDark ? const Color(0xFFE6EAF0) : const Color(0xFF15201B),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
+                  child: Icon(itemIcon, color: iconColor, size: 18),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        tx.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: isDark ? const Color(0xFFE6EAF0) : const Color(0xFF15201B),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '$dateLabel • ${tx.subtitle}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark ? const Color(0xFF949DAA) : AppColors.textGrey,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  '$dateLabel • ${tx.subtitle}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: isDark ? const Color(0xFF949DAA) : AppColors.textGrey,
-                  ),
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      (isCredit ? '+' : '-') +
+                          CurrencyFormatter.format(tx.amount.abs()),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? Colors.white
+                            : AppColors.textDark,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Builder(builder: (_) {
+                      String badgeText = context.tr('status_success');
+                      Color badgeColor = isDark ? const Color(0xFF4ADE80) : AppColors.successGreen;
+                      if (tx.status == TransactionStatus.locked) {
+                        badgeText = context.tr('status_scheduled');
+                        badgeColor = isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
+                      } else if (tx.status == TransactionStatus.pending) {
+                        badgeText = context.tr('status_pending');
+                        badgeColor = isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706);
+                      } else if (tx.status == TransactionStatus.cancelled) {
+                        badgeText = context.tr('status_released');
+                        badgeColor = isDark ? const Color(0xFF9CA3AF) : AppColors.textGrey;
+                      } else if (tx.status == TransactionStatus.failed) {
+                        badgeText = context.tr('status_failed');
+                        badgeColor = isDark ? const Color(0xFFF87171) : AppColors.errorRed;
+                      }
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: badgeColor.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          badgeText,
+                          style: TextStyle(
+                            color: badgeColor,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 8.5,
+                          ),
+                        ),
+                      );
+                    }),
+                  ],
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                (isCredit ? '+' : '-') +
-                    CurrencyFormatter.format(tx.amount.abs()),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? Colors.white
-                      : AppColors.textDark,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Builder(builder: (_) {
-                String badgeText = context.tr('status_success');
-                Color badgeColor = isDark ? const Color(0xFF4ADE80) : AppColors.successGreen;
-                if (tx.status == TransactionStatus.locked) {
-                  badgeText = context.tr('status_scheduled');
-                  badgeColor = isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
-                } else if (tx.status == TransactionStatus.pending) {
-                  badgeText = context.tr('status_pending');
-                  badgeColor = isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706);
-                } else if (tx.status == TransactionStatus.cancelled) {
-                  badgeText = context.tr('status_released');
-                  badgeColor = isDark ? const Color(0xFF9CA3AF) : AppColors.textGrey;
-                } else if (tx.status == TransactionStatus.failed) {
-                  badgeText = context.tr('status_failed');
-                  badgeColor = isDark ? const Color(0xFFF87171) : AppColors.errorRed;
-                }
-                return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: badgeColor.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    badgeText,
-                    style: TextStyle(
-                      color: badgeColor,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 8.5,
-                    ),
-                  ),
-                );
-              }),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -2345,6 +2478,100 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                         ),
                                       ),
                                     ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      flex: 2,
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(18),
+                                        onTap: () => BonusRulesModal.show(
+                                          context,
+                                          bonusBalance: walletProvider.bonusBalance,
+                                          cashbackBalance: walletProvider.cashbackBalance,
+                                          rules: walletProvider.bonusRules,
+                                          isBalanceVisible: walletProvider.isBalanceVisible,
+                                        ),
+                                        child: Container(
+                                          padding: const EdgeInsets.all(16),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white.withValues(alpha: 0.06),
+                                            borderRadius: BorderRadius.circular(18),
+                                            border: Border.all(
+                                              color: AppColors.accentLime.withValues(alpha: 0.28),
+                                            ),
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  Container(
+                                                    padding: const EdgeInsets.all(7),
+                                                    decoration: BoxDecoration(
+                                                      color: AppColors.primaryForest,
+                                                      borderRadius: BorderRadius.circular(9),
+                                                      border: Border.all(
+                                                        color: AppColors.accentLime.withValues(alpha: 0.45),
+                                                      ),
+                                                    ),
+                                                    child: const Icon(
+                                                      LucideIcons.gift,
+                                                      color: AppColors.accentLime,
+                                                      size: 16,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Expanded(
+                                                    child: Text(
+                                                      context.tr('bonus_balance'),
+                                                      style: const TextStyle(
+                                                        color: Colors.white,
+                                                        fontSize: 12,
+                                                        fontWeight: FontWeight.w600,
+                                                      ),
+                                                      overflow: TextOverflow.ellipsis,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 10),
+                                              Text(
+                                                walletProvider.isBalanceVisible
+                                                    ? CurrencyFormatter.format(walletProvider.bonusBalance)
+                                                    : '₦ ••••',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 22,
+                                                  fontWeight: FontWeight.w800,
+                                                  fontFeatures: [FontFeature.tabularFigures()],
+                                                ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: Text(
+                                                      walletProvider.bonusRules.any((r) => r.status == 'active')
+                                                          ? '${walletProvider.bonusRules.where((r) => r.status == 'active').length} active task(s)'
+                                                          : context.tr('bonus_subtitle'),
+                                                      style: TextStyle(
+                                                        color: Colors.white.withValues(alpha: 0.68),
+                                                        fontSize: 11,
+                                                      ),
+                                                      overflow: TextOverflow.ellipsis,
+                                                    ),
+                                                  ),
+                                                  Icon(
+                                                    LucideIcons.chevronRight,
+                                                    size: 14,
+                                                    color: AppColors.accentLime.withValues(alpha: 0.85),
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -2383,6 +2610,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     icon: LucideIcons.lock,
                                     label: context.tr('svc_budgeting'),
                                     color: const Color(0xFF10B981),
+                                    customIconUrl: walletProvider.serviceIconUrl('budgeting'),
                                     seedOffset: 3,
                                     onTap: () => context
                                         .findAncestorStateOfType<MainNavigationHolderState>()
@@ -2394,6 +2622,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     icon: LucideIcons.layers,
                                     label: context.tr('svc_bulk_sub'),
                                     color: const Color(0xFF14B8A6),
+                                    customIconUrl: walletProvider.serviceIconUrl('bulk_sub'),
                                     seedOffset: 4,
                                     onTap: () => Navigator.of(context).push(
                                       MaterialPageRoute(
@@ -2408,6 +2637,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     icon: LucideIcons.smartphone,
                                     label: context.tr('svc_airtime'),
                                     color: const Color(0xFF22C55E),
+                                    customIconUrl: walletProvider.serviceIconUrl('airtime'),
                                     onTap: () => Navigator.of(context).push(
                                       MaterialPageRoute(builder: (_) => const AirtimeDataScreen(isData: false)),
                                     ),
@@ -2419,6 +2649,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     icon: LucideIcons.barChart2,
                                     label: context.tr('svc_data'),
                                     color: const Color(0xFF4285F4),
+                                    customIconUrl: walletProvider.serviceIconUrl('data'),
                                     onTap: () => Navigator.of(context).push(
                                       MaterialPageRoute(builder: (_) => const AirtimeDataScreen(isData: true)),
                                     ),
@@ -2430,6 +2661,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     icon: LucideIcons.zap,
                                     label: context.tr('svc_electricity'),
                                     color: const Color(0xFFF4B400),
+                                    customIconUrl: walletProvider.serviceIconUrl('electricity'),
                                     onTap: () => Navigator.of(context).push(
                                       MaterialPageRoute(builder: (_) => const ElectricityScreen()),
                                     ),
@@ -2441,6 +2673,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     icon: LucideIcons.tv,
                                     label: context.tr('svc_cable'),
                                     color: const Color(0xFFEF4444),
+                                    customIconUrl: walletProvider.serviceIconUrl('cable_tv'),
                                     onTap: () => Navigator.of(context).push(
                                       MaterialPageRoute(builder: (_) => const CableTvScreen()),
                                     ),
@@ -2452,6 +2685,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     icon: LucideIcons.gamepad2,
                                     label: context.tr('svc_betting'),
                                     color: const Color(0xFFA855F7),
+                                    customIconUrl: walletProvider.serviceIconUrl('betting'),
                                     onTap: () => Navigator.of(context).push(
                                       MaterialPageRoute(builder: (_) => const BettingScreen()),
                                     ),
@@ -2463,6 +2697,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     icon: LucideIcons.graduationCap,
                                     label: context.tr('svc_academic'),
                                     color: const Color(0xFFF97316),
+                                    customIconUrl: walletProvider.serviceIconUrl('academic'),
                                     onTap: () => _showAcademicPickerModal(context),
                                   ),
                                 ),
@@ -2513,7 +2748,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   },
                                   child: Text(
                                     context.tr('view_all'),
-                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primaryForest),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: isDark ? AppColors.accentLime : AppColors.primaryForest,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -2613,6 +2852,7 @@ class _FlareServiceIconItem extends StatefulWidget {
   final Color color;
   final VoidCallback onTap;
   final int seedOffset;
+  final String? customIconUrl;
 
   const _FlareServiceIconItem({
     required this.icon,
@@ -2620,6 +2860,7 @@ class _FlareServiceIconItem extends StatefulWidget {
     required this.color,
     required this.onTap,
     this.seedOffset = 0,
+    this.customIconUrl,
   });
 
   @override
@@ -2702,9 +2943,22 @@ class _FlareServiceIconItemState extends State<_FlareServiceIconItem>
                         color: widget.color.withValues(alpha: isDark ? 0.08 : 0.06),
                         border: Border.all(color: widget.color, width: 1.5),
                       ),
-                      child: Center(
-                        child: Icon(widget.icon, color: widget.color, size: 20),
-                      ),
+                      child: (widget.customIconUrl != null && widget.customIconUrl!.isNotEmpty)
+                          ? ClipOval(
+                              child: Image.network(
+                                widget.customIconUrl!,
+                                width: 45,
+                                height: 45,
+                                fit: BoxFit.cover,
+                                gaplessPlayback: true,
+                                errorBuilder: (_, _, _) => Center(
+                                  child: Icon(widget.icon, color: widget.color, size: 20),
+                                ),
+                              ),
+                            )
+                          : Center(
+                              child: Icon(widget.icon, color: widget.color, size: 20),
+                            ),
                     ),
                   ),
                 ),

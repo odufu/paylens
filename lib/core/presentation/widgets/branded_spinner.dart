@@ -320,20 +320,31 @@ class CameraLensPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-class _PulsingProgressBar extends StatefulWidget {
+class PulsingProgressBar extends StatefulWidget {
   final double progress;
   final bool completed;
+  final double height;
+  final Color? trackColor;
+  final Color? completedColor;
+  final bool pulseTrackWhenEmpty;
+  final bool isDark;
 
-  const _PulsingProgressBar({
+  const PulsingProgressBar({
+    super.key,
     required this.progress,
     required this.completed,
+    this.height = 9,
+    this.trackColor,
+    this.completedColor,
+    this.pulseTrackWhenEmpty = false,
+    this.isDark = true,
   });
 
   @override
-  State<_PulsingProgressBar> createState() => _PulsingProgressBarState();
+  State<PulsingProgressBar> createState() => _PulsingProgressBarState();
 }
 
-class _PulsingProgressBarState extends State<_PulsingProgressBar>
+class _PulsingProgressBarState extends State<PulsingProgressBar>
     with SingleTickerProviderStateMixin {
   late final AnimationController _pulseCtrl;
 
@@ -343,7 +354,22 @@ class _PulsingProgressBarState extends State<_PulsingProgressBar>
     _pulseCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1550),
-    )..repeat();
+    );
+    if (!widget.completed) {
+      _pulseCtrl.repeat();
+    }
+  }
+
+  @override
+  void didUpdateWidget(PulsingProgressBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.completed != oldWidget.completed) {
+      if (widget.completed) {
+        _pulseCtrl.stop();
+      } else {
+        _pulseCtrl.repeat();
+      }
+    }
   }
 
   @override
@@ -354,81 +380,126 @@ class _PulsingProgressBarState extends State<_PulsingProgressBar>
 
   @override
   Widget build(BuildContext context) {
-    final fillFactor = widget.progress.clamp(0.0, 1.0);
+    final fillFactor = widget.completed ? 1.0 : widget.progress.clamp(0.0, 1.0);
+    final effectiveTrackColor = widget.trackColor ?? Colors.white.withValues(alpha: 0.14);
+
+    if (widget.completed && widget.completedColor != null) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          width: double.infinity,
+          height: widget.height,
+          color: widget.completedColor,
+        ),
+      );
+    }
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(999),
       child: Container(
         width: double.infinity,
-        height: 9,
-        color: Colors.white.withValues(alpha: 0.14),
-        alignment: Alignment.centerLeft,
-        child: FractionallySizedBox(
-          widthFactor: fillFactor,
-          child: AnimatedBuilder(
-            animation: _pulseCtrl,
-            builder: (_, _) {
-              // Sweeps cleanly from start (0%) to the current edge over 0..0.78,
-              // then pauses briefly so the pulse feels rhythmic and alive.
-              final rawT = _pulseCtrl.value;
-              final sweepT = rawT <= 0.78 ? (rawT / 0.78) : 1.0;
-              final showPulse = !widget.completed && rawT <= 0.78;
-              final center = -0.35 + sweepT * 1.70;
-              return Stack(
-                fit: StackFit.expand,
-                children: [
-                  const DecoratedBox(
+        height: widget.height,
+        color: effectiveTrackColor,
+        child: AnimatedBuilder(
+          animation: _pulseCtrl,
+          builder: (_, _) {
+            // Sweeps cleanly from start (0%) to the current edge over 0..0.78,
+            // then pauses briefly so the pulse feels rhythmic and alive.
+            final rawT = _pulseCtrl.value;
+            final sweepT = rawT <= 0.78 ? (rawT / 0.78) : 1.0;
+            final showPulse = !widget.completed && rawT <= 0.78;
+            final center = -0.35 + sweepT * 1.70;
+            final trackPulseColor = widget.isDark
+                ? AppColors.accentLime.withValues(alpha: 0.22)
+                : AppColors.primaryForest.withValues(alpha: 0.18);
+
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                if (widget.pulseTrackWhenEmpty && fillFactor <= 0.01 && showPulse)
+                  DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        stops: [
+                          (center - 0.28).clamp(0.0, 1.0),
+                          center.clamp(0.0, 1.0),
+                          (center + 0.22).clamp(0.0, 1.0),
+                        ],
                         colors: [
-                          Color(0xFF15803D),
-                          Color(0xFF22C55E),
-                          AppColors.accentLime,
+                          trackPulseColor.withValues(alpha: 0.0),
+                          trackPulseColor,
+                          trackPulseColor.withValues(alpha: 0.0),
                         ],
                       ),
                     ),
                   ),
-                  if (showPulse)
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.centerLeft,
-                          end: Alignment.centerRight,
-                          stops: [
-                            (center - 0.30).clamp(0.0, 1.0),
-                            center.clamp(0.0, 1.0),
-                            (center + 0.24).clamp(0.0, 1.0),
-                          ],
-                          colors: [
-                            Colors.white.withValues(alpha: 0.0),
-                            Colors.white.withValues(alpha: 0.58),
-                            Colors.white.withValues(alpha: 0.0),
-                          ],
-                        ),
-                      ),
-                    ),
-                  if (!widget.completed && fillFactor > 0.04)
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Container(
-                        width: 7,
-                        height: 9,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.white.withValues(alpha: 0.85),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.accentLime.withValues(alpha: 0.75),
-                              blurRadius: 6,
-                              spreadRadius: 1,
+                if (fillFactor > 0)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      widthFactor: fillFactor,
+                      heightFactor: 1.0,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          const DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  Color(0xFF15803D),
+                                  Color(0xFF22C55E),
+                                  AppColors.accentLime,
+                                ],
+                              ),
                             ),
-                          ],
-                        ),
+                          ),
+                          if (showPulse)
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.centerLeft,
+                                  end: Alignment.centerRight,
+                                  stops: [
+                                    (center - 0.30).clamp(0.0, 1.0),
+                                    center.clamp(0.0, 1.0),
+                                    (center + 0.24).clamp(0.0, 1.0),
+                                  ],
+                                  colors: [
+                                    Colors.white.withValues(alpha: 0.0),
+                                    Colors.white.withValues(alpha: 0.58),
+                                    Colors.white.withValues(alpha: 0.0),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          if (!widget.completed && fillFactor > 0.04)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: Container(
+                                width: 7,
+                                height: widget.height,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Colors.white.withValues(alpha: 0.85),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: AppColors.accentLime.withValues(alpha: 0.75),
+                                      blurRadius: 6,
+                                      spreadRadius: 1,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
-                ],
-              );
-            },
-          ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -601,7 +672,7 @@ class BrandedLoadingOverlay {
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                _PulsingProgressBar(
+                                PulsingProgressBar(
                                   progress: value,
                                   completed: completed,
                                 ),

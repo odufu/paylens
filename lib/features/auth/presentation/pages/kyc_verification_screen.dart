@@ -39,13 +39,21 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
       firstDate: DateTime(1920),
       lastDate: DateTime.now().subtract(const Duration(days: 365 * 16)), // Minimum 16 years old
       builder: (context, child) {
+        final isDarkPicker = Theme.of(context).brightness == Brightness.dark;
         return Theme(
           data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: AppColors.primaryForest,
-              onPrimary: Colors.white,
-              onSurface: AppColors.textDark,
-            ),
+            colorScheme: isDarkPicker
+                ? const ColorScheme.dark(
+                    primary: AppColors.accentLime,
+                    onPrimary: Color(0xFF003824),
+                    surface: Color(0xFF161920),
+                    onSurface: Colors.white,
+                  )
+                : const ColorScheme.light(
+                    primary: AppColors.primaryForest,
+                    onPrimary: Colors.white,
+                    onSurface: AppColors.textDark,
+                  ),
           ),
           child: child!,
         );
@@ -119,7 +127,7 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
         child: Column(
           children: [
             // STEP INDICATOR HEADERS
-            if (_currentStep < 2) _buildStepIndicators(),
+            if (_currentStep < 2) _buildStepIndicators(isDark),
             
             Expanded(
               child: SingleChildScrollView(
@@ -137,21 +145,23 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
     );
   }
 
-  Widget _buildStepIndicators() {
+  Widget _buildStepIndicators(bool isDark) {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 32),
-      color: AppColors.primaryForest.withValues(alpha: 0.05),
+      color: isDark ? const Color(0xFF131B18) : AppColors.primaryForest.withValues(alpha: 0.05),
       child: Row(
         children: [
-          _buildStepNode(0, 'Disclosure', _currentStep >= 0),
-          _buildStepConnector(_currentStep >= 1),
-          _buildStepNode(1, 'Verify ID', _currentStep >= 1),
+          _buildStepNode(0, 'Disclosure', _currentStep >= 0, isDark),
+          _buildStepConnector(_currentStep >= 1, isDark),
+          _buildStepNode(1, 'Verify ID', _currentStep >= 1, isDark),
         ],
       ),
     );
   }
 
-  Widget _buildStepNode(int index, String label, bool isActive) {
+  Widget _buildStepNode(int index, String label, bool isActive, bool isDark) {
+    final activeBg = isDark ? AppColors.accentLime : AppColors.primaryForest;
+    final activeFg = isDark ? const Color(0xFF003824) : Colors.white;
     return Row(
       children: [
         Container(
@@ -159,19 +169,25 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
           height: 24,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: isActive ? AppColors.primaryForest : Colors.grey.shade400,
+            color: isActive ? activeBg : (isDark ? Colors.white24 : Colors.grey.shade400),
           ),
           alignment: Alignment.center,
           child: Text(
             '${index + 1}',
-            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              color: isActive ? activeFg : Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+            ),
           ),
         ),
         const SizedBox(width: 8),
         Text(
           label,
           style: TextStyle(
-            color: isActive ? AppColors.primaryForest : Colors.grey.shade600,
+            color: isActive
+                ? activeBg
+                : (isDark ? Colors.white54 : Colors.grey.shade600),
             fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
             fontSize: 12,
           ),
@@ -180,12 +196,14 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
     );
   }
 
-  Widget _buildStepConnector(bool isActive) {
+  Widget _buildStepConnector(bool isActive, bool isDark) {
     return Expanded(
       child: Container(
         height: 2,
         margin: const EdgeInsets.symmetric(horizontal: 16),
-        color: isActive ? AppColors.primaryForest : Colors.grey.shade300,
+        color: isActive
+            ? (isDark ? AppColors.accentLime : AppColors.primaryForest)
+            : (isDark ? Colors.white12 : Colors.grey.shade300),
       ),
     );
   }
@@ -201,7 +219,10 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
         const SizedBox(height: 8),
         Text(
           context.tr('kyc_subtitle'),
-          style: textTheme.bodyMedium?.copyWith(color: AppColors.textGrey, height: 1.5),
+          style: textTheme.bodyMedium?.copyWith(
+            color: isDark ? Colors.white70 : AppColors.textGrey,
+            height: 1.5,
+          ),
         ),
         const SizedBox(height: 24),
 
@@ -209,19 +230,30 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: AppColors.primaryForest.withValues(alpha: 0.06),
+            color: isDark ? const Color(0xFF13221C) : AppColors.primaryForest.withValues(alpha: 0.06),
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.primaryForest.withValues(alpha: 0.12)),
+            border: Border.all(
+              color: isDark
+                  ? AppColors.accentLime.withValues(alpha: 0.25)
+                  : AppColors.primaryForest.withValues(alpha: 0.12),
+            ),
           ),
           child: Column(
             children: [
               Row(
                 children: [
-                  const Icon(LucideIcons.shieldCheck, color: AppColors.primaryForest, size: 28),
+                  Icon(
+                    LucideIcons.shieldCheck,
+                    color: isDark ? AppColors.accentLime : AppColors.primaryForest,
+                    size: 28,
+                  ),
                   const SizedBox(width: 12),
                   Text(
                     'Security Assurances',
-                    style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold, color: AppColors.primaryForest),
+                    style: textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? AppColors.accentLime : AppColors.primaryForest,
+                    ),
                   ),
                 ],
               ),
@@ -230,18 +262,21 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
                 icon: LucideIcons.lock,
                 title: 'Fully Encrypted',
                 subtitle: 'Your BVN data is sent securely using HTTPS to backend verification channels and is never saved locally.',
+                isDark: isDark,
               ),
               const SizedBox(height: 12),
               _buildDisclosureBullet(
                 icon: LucideIcons.ban,
                 title: 'No Fund Access',
                 subtitle: 'Entering your BVN does NOT give PayLenze access to your bank balance, account credentials, or funds.',
+                isDark: isDark,
               ),
               const SizedBox(height: 12),
               _buildDisclosureBullet(
                 icon: LucideIcons.checkCircle,
                 title: 'Regulatory Compliance',
                 subtitle: 'Strictly matching your BVN record details ensures compliance with Nigeria Anti-Money Laundering (AML) standards.',
+                isDark: isDark,
               ),
             ],
           ),
@@ -280,19 +315,28 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
     required IconData icon,
     required String title,
     required String subtitle,
+    required bool isDark,
   }) {
+    final accent = isDark ? AppColors.accentLime : AppColors.primaryForest;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 18, color: AppColors.primaryForest),
+        Icon(icon, size: 18, color: accent),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.primaryForest)),
+              Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: accent)),
               const SizedBox(height: 2),
-              Text(subtitle, style: const TextStyle(fontSize: 11, color: AppColors.textGrey, height: 1.4)),
+              Text(
+                subtitle,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: isDark ? Colors.white70 : AppColors.textGrey,
+                  height: 1.4,
+                ),
+              ),
             ],
           ),
         ),
@@ -422,7 +466,13 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
           Center(
             child: TextButton(
               onPressed: _isSubmitting ? null : () => setState(() => _currentStep = 0),
-              child: const Text('Back to assurances', style: TextStyle(color: AppColors.primaryForest, fontWeight: FontWeight.bold)),
+              child: Text(
+                'Back to assurances',
+                style: TextStyle(
+                  color: isDark ? AppColors.accentLime : AppColors.primaryForest,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
           ),
         ],
@@ -452,7 +502,11 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
         const SizedBox(height: 8),
         Text(
           context.tr('kyc_verified_sub'),
-          style: const TextStyle(color: AppColors.textGrey, fontSize: 13, height: 1.4),
+          style: TextStyle(
+            color: isDark ? Colors.white70 : AppColors.textGrey,
+            fontSize: 13,
+            height: 1.4,
+          ),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 32),
@@ -513,7 +567,12 @@ class _KycVerificationScreenState extends State<KycVerificationScreen> {
             children: [
               Text(
                 bankName.toUpperCase(),
-                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.textGrey, letterSpacing: 0.5),
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white60 : AppColors.textGrey,
+                  letterSpacing: 0.5,
+                ),
               ),
               const SizedBox(height: 4),
               Text(

@@ -26,7 +26,7 @@ class ProviderRouterService {
           .from('provider_routing_status')
           .select('id, name, category, environment, is_primary, is_active');
 
-      if (res != null && (res as List).isNotEmpty) {
+      if ((res as List).isNotEmpty) {
         final list = List<Map<String, dynamic>>.from(res);
 
         // 1. Resolve active vending providers (ClubKonnect, VTPass)
